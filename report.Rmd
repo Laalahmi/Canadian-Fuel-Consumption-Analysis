@@ -1,0 +1,91 @@
+---
+title: "Statistical Analysis of Factors Associated with Vehicle Fuel Consumption in Canada"
+subtitle: "DSCI 6619 / STAT 6519 — Regression Models"
+author: "Mohammed Laalahmi"
+date: "December 7, 2026"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    latex_engine: pdflatex
+documentclass: report
+fontsize: 11pt
+geometry: margin=1in
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{float}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  fig.align = "center",
+  fig.pos = "H",
+  dpi = 300
+)
+
+library(tidyverse)
+library(car)
+library(lmtest)
+library(broom)
+library(knitr)
+
+theme_set(theme_minimal(base_size = 12))
+```
+
+# Introduction
+
+## Background and Motivation
+
+## Dataset Description
+
+## Research Objectives
+
+# Data Preparation
+
+## Data Import and Inspection
+
+## Data Quality Assessment
+
+## Variable Selection and Preparation
+
+# Exploratory Data Analysis
+
+## Descriptive Statistics
+
+## Distribution of Fuel Consumption
+
+## Relationships Between Variables
+
+# Statistical Analysis
+
+## Simple Linear Regression
+
+## Multiple Linear Regression
+
+## Statistical Inference
+
+## Model Diagnostics
+
+## Model Refinement and Selection
+
+## Final Model Interpretation
+
+## Estimation and Prediction
+
+# Discussion
+
+## Key Findings
+
+## Practical Implications
+
+## Study Limitations
+
+# Conclusion
+
+# References
