@@ -42,25 +42,819 @@ theme_set(theme_minimal(base_size = 12))
 
 ## Background and Motivation
 
+Vehicle fuel consumption is an important consideration for consumers, manufacturers, and policymakers because of its economic and environmental implications. For consumers, fuel consumption directly influences vehicle operating costs, while from an environmental perspective, it is closely related to greenhouse gas emissions.
+
+Fuel consumption varies considerably across vehicles due to differences in engine characteristics, vehicle design, transmission systems, and fuel types. Although larger engines are generally expected to consume more fuel, examining engine size alone may provide an incomplete understanding of these differences. Several vehicle characteristics may be related to one another, making it difficult to distinguish their individual associations with fuel consumption.
+
+Regression analysis provides a statistical framework for investigating these relationships. In particular, multiple linear regression allows the association between a vehicle characteristic and fuel consumption to be examined while accounting for other relevant characteristics.
+
+This study investigates the factors associated with vehicle fuel consumption in Canada using simple and multiple linear regression. The analysis emphasizes statistical inference, model adequacy, and the practical interpretation of the results.
+
 ## Dataset Description
 
+The dataset used in this study is the 2025 Fuel Consumption Ratings dataset published by Natural Resources Canada (NRCan). It contains standardized fuel consumption ratings and technical characteristics of new light-duty vehicles offered for retail sale in Canada.
+
+The original dataset consists of 701 observations and 15 variables. Each observation represents a vehicle configuration described by characteristics such as manufacturer, model, vehicle class, engine size, number of cylinders, transmission, and fuel type. The dataset also includes city, highway, and combined fuel consumption ratings, as well as emissions-related measurements.
+
+Combined fuel consumption, measured in litres per 100 kilometres (L/100 km), is selected as the response variable. Higher values indicate greater fuel consumption and therefore lower fuel efficiency.
+
+Engine size, number of cylinders, vehicle class, transmission type, and fuel type are considered candidate explanatory variables. These characteristics are selected because of their potential relevance to fuel consumption and their suitability for regression analysis.
+
+The dataset is cross-sectional, as all observations correspond to the 2025 model year. It is also important to distinguish standardized fuel consumption ratings from actual on-road fuel consumption, which may vary depending on driving behaviour, weather conditions, vehicle maintenance, and other external factors.
+
 ## Research Objectives
+
+The primary research question addressed in this study is:
+
+**To what extent are engine characteristics, vehicle class, transmission type, and fuel type associated with the combined fuel consumption of 2025 model-year vehicles in Canada?**
+
+To address this question, the study pursues the following specific objectives:
+
+1. Examine the distribution and variability of combined fuel consumption across vehicle configurations.
+
+2. Investigate the relationships between engine size, number of cylinders, and fuel consumption.
+
+3. Assess differences in fuel consumption across vehicle classes, transmission types, and fuel types while accounting for other vehicle characteristics.
+
+4. Develop and compare regression models to identify a statistically adequate and interpretable model.
+
+5. Evaluate regression assumptions, multicollinearity, and influential observations, and apply appropriate remedial measures where necessary.
+
+6. Use the final regression model to estimate fuel consumption and quantify the uncertainty associated with these estimates.
+
+Given the observational nature of the dataset, the analysis focuses on identifying statistical associations rather than establishing causal relationships.
 
 # Data Preparation
 
 ## Data Import and Inspection
 
+The original dataset was imported into R using the `read_csv()` function. An initial inspection was conducted to establish the dimensions of the dataset, identify the available variables, and examine their data types before performing any cleaning or transformation.
+
+```{r data-import}
+fuel_data <- read_csv(
+  "data/fuel_consumption_2025.csv",
+  show_col_types = FALSE
+)
+```
+
+```{r dataset-dimensions}
+dataset_overview <- tibble(
+  Characteristic = c(
+    "Number of observations",
+    "Number of variables",
+    "Numerical variables",
+    "Categorical variables"
+  ),
+  Value = c(
+    nrow(fuel_data),
+    ncol(fuel_data),
+    sum(sapply(fuel_data, is.numeric)),
+    sum(sapply(fuel_data, is.character))
+  )
+)
+
+kable(
+  dataset_overview,
+  caption = "Overview of the original dataset",
+  booktabs = TRUE,
+  align = c("l", "r")
+)
+```
+
+```{r variable-overview}
+variable_overview <- tibble(
+  Variable = names(fuel_data),
+  Type = sapply(fuel_data, function(x) {
+    if (is.numeric(x)) "Numerical" else "Categorical"
+  }),
+  `Distinct values` = sapply(fuel_data, n_distinct)
+)
+
+kable(
+  variable_overview,
+  caption = "Variables in the original dataset",
+  booktabs = TRUE,
+  align = c("l", "l", "r")
+)
+```
+
+The original dataset contains `r nrow(fuel_data)` observations and `r ncol(fuel_data)` variables, including both numerical measurements and categorical vehicle characteristics.
+
+The model year is constant across all observations, while manufacturer and model contain 39 and 600 distinct values, respectively. These variables provide useful descriptive and identification information but are not considered primary explanatory variables in the proposed regression analysis.
+
+The combination of numerical engine characteristics and categorical vehicle characteristics provides a suitable foundation for investigating fuel consumption through multiple linear regression.
+
 ## Data Quality Assessment
+
+Before conducting the statistical analysis, the dataset was assessed for missing values, duplicate records, invalid numerical values, and internal inconsistencies. These checks are important to ensure that the subsequent regression analysis is based on reliable data.
+
+### Missing Values and Duplicate Records
+
+```{r missing-values}
+missing_summary <- tibble(
+  Variable = names(fuel_data),
+  `Missing values` = colSums(is.na(fuel_data)),
+  `Missing percentage (%)` = round(
+    colMeans(is.na(fuel_data)) * 100, 2
+  )
+)
+
+kable(
+  missing_summary,
+  caption = "Missing values in the original dataset",
+  booktabs = TRUE,
+  align = c("l", "r", "r")
+)
+```
+
+```{r duplicate-records}
+duplicate_count <- sum(duplicated(fuel_data))
+```
+
+The dataset contains `r sum(is.na(fuel_data))` missing values and `r duplicate_count` exact duplicate records.
+
+### Validity and Consistency Checks
+
+Additional checks were performed to identify potentially invalid numerical values and verify the consistency of the recorded fuel consumption measurements.
+
+```{r validity-checks}
+quality_checks <- tibble(
+  Check = c(
+    "Non-positive engine size",
+    "Non-positive cylinder count",
+    "Non-integer cylinder count",
+    "Non-positive city fuel consumption",
+    "Non-positive highway fuel consumption",
+    "Non-positive combined fuel consumption",
+    "Unexpected model year",
+    "Combined consumption outside city-highway range"
+  ),
+  `Flagged records` = c(
+    sum(fuel_data$`Engine size (L)` <= 0, na.rm = TRUE),
+    sum(fuel_data$Cylinders <= 0, na.rm = TRUE),
+    sum(fuel_data$Cylinders %% 1 != 0, na.rm = TRUE),
+    sum(fuel_data$`City (L/100 km)` <= 0, na.rm = TRUE),
+    sum(fuel_data$`Highway (L/100 km)` <= 0, na.rm = TRUE),
+    sum(fuel_data$`Combined (L/100 km)` <= 0, na.rm = TRUE),
+    sum(fuel_data$`Model year` != 2025, na.rm = TRUE),
+    sum(
+      fuel_data$`Combined (L/100 km)` <
+        pmin(
+          fuel_data$`City (L/100 km)`,
+          fuel_data$`Highway (L/100 km)`
+        ) |
+      fuel_data$`Combined (L/100 km)` >
+        pmax(
+          fuel_data$`City (L/100 km)`,
+          fuel_data$`Highway (L/100 km)`
+        ),
+      na.rm = TRUE
+    )
+  )
+)
+
+kable(
+  quality_checks,
+  caption = "Data validity and consistency checks",
+  booktabs = TRUE,
+  align = c("l", "r")
+)
+```
+
+The data quality assessment revealed no missing values or exact duplicate records. All engine sizes, cylinder counts, and fuel consumption measurements were positive, and cylinder counts were recorded as integers. Furthermore, all observations corresponded to the 2025 model year, and combined fuel consumption values were consistent with the corresponding city and highway consumption ranges.
+
+Based on these checks, no observations were removed or imputed, and all 701 vehicle configurations were retained for further analysis. However, passing these checks does not guarantee the absence of unusual or influential observations. These will be investigated during the exploratory data analysis and regression diagnostics stages.
 
 ## Variable Selection and Preparation
 
+### Variable Selection
+
+Variables were selected according to the research objectives and their relevance to vehicle fuel consumption. Combined fuel consumption was retained as the response variable, while engine size, cylinder count, vehicle class, transmission type, and fuel type were considered candidate explanatory variables.
+
+City and highway fuel consumption were excluded because they are components of the combined fuel consumption rating. Combined fuel consumption expressed in miles per gallon was also excluded because it represents an alternative measurement of the response variable.
+
+Emissions-related variables were excluded to maintain the focus on vehicle characteristics rather than measurements closely related to fuel consumption. Model year was excluded because it is constant across all observations. Manufacturer and model were retained for identification purposes.
+
+```{r variable-selection}
+fuel_clean <- fuel_data %>%
+  select(
+    make = Make,
+    model = Model,
+    fuel_consumption = `Combined (L/100 km)`,
+    engine_size = `Engine size (L)`,
+    cylinders = Cylinders,
+    vehicle_class = `Vehicle class`,
+    transmission = Transmission,
+    fuel_type = `Fuel type`
+  )
+```
+
+### Variable Transformation
+
+The original transmission variable contains 20 distinct codes representing different transmission mechanisms and configurations. To reduce model complexity and avoid estimating separate coefficients for sparsely represented transmission codes, these codes were grouped into five broader transmission types.
+
+Fuel type codes were also replaced with descriptive labels to improve the interpretability of the analysis.
+
+```{r variable-transformation}
+fuel_clean <- fuel_clean %>%
+  mutate(
+    transmission_type = case_when(
+      str_starts(transmission, "AS") ~
+        "Automatic with select shift",
+      str_starts(transmission, "AM") ~
+        "Automated manual",
+      str_starts(transmission, "AV") ~
+        "Continuously variable",
+      str_starts(transmission, "A") ~
+        "Automatic",
+      str_starts(transmission, "M") ~
+        "Manual",
+      TRUE ~ NA_character_
+    ),
+    fuel_type = case_when(
+      fuel_type == "X" ~ "Regular gasoline",
+      fuel_type == "Z" ~ "Premium gasoline",
+      fuel_type == "D" ~ "Diesel",
+      fuel_type == "E" ~ "Ethanol (E85)",
+      TRUE ~ NA_character_
+    )
+  )
+```
+
+### Categorical Variable Preparation
+
+Vehicle class, transmission type, and fuel type were converted into factors to ensure that they are treated as categorical explanatory variables in the regression models.
+
+```{r categorical-preparation}
+fuel_clean <- fuel_clean %>%
+  mutate(
+    vehicle_class = factor(vehicle_class),
+    transmission_type = factor(transmission_type),
+    fuel_type = factor(fuel_type)
+  )
+```
+
+### Verification of the Prepared Dataset
+
+```{r prepared-data-verification}
+prepared_overview <- tibble(
+  Characteristic = c(
+    "Number of observations",
+    "Number of retained variables",
+    "Missing values",
+    "Vehicle classes",
+    "Transmission types",
+    "Fuel types"
+  ),
+  Value = c(
+    nrow(fuel_clean),
+    ncol(fuel_clean),
+    sum(is.na(fuel_clean)),
+    nlevels(fuel_clean$vehicle_class),
+    nlevels(fuel_clean$transmission_type),
+    nlevels(fuel_clean$fuel_type)
+  )
+)
+
+kable(
+  prepared_overview,
+  caption = "Overview of the prepared analytical dataset",
+  booktabs = TRUE,
+  align = c("l", "r")
+)
+```
+
+```{r transmission-verification}
+fuel_clean %>%
+  count(transmission_type, name = "Frequency") %>%
+  arrange(desc(Frequency)) %>%
+  kable(
+    caption = "Distribution of grouped transmission types",
+    booktabs = TRUE,
+    align = c("l", "r")
+  )
+```
+
+```{r fuel-type-verification}
+fuel_clean %>%
+  count(fuel_type, name = "Frequency") %>%
+  arrange(desc(Frequency)) %>%
+  kable(
+    caption = "Distribution of fuel types",
+    booktabs = TRUE,
+    align = c("l", "r")
+  )
+```
+
+### Reference Category Selection
+
+Reference categories were selected for the categorical explanatory variables to facilitate the interpretation of regression coefficients. Compact vehicles, automatic transmissions, and regular gasoline were chosen as reference categories because they provide familiar and reasonably well-represented comparison groups.
+
+```{r reference-categories}
+fuel_clean <- fuel_clean %>%
+  mutate(
+    vehicle_class = relevel(
+      vehicle_class, ref = "Compact"
+    ),
+    transmission_type = relevel(
+      transmission_type, ref = "Automatic"
+    ),
+    fuel_type = relevel(
+      fuel_type, ref = "Regular gasoline"
+    )
+  )
+```
+
+```{r reference-verification}
+reference_categories <- tibble(
+  Variable = c(
+    "Vehicle class",
+    "Transmission type",
+    "Fuel type"
+  ),
+  `Reference category` = c(
+    levels(fuel_clean$vehicle_class)[1],
+    levels(fuel_clean$transmission_type)[1],
+    levels(fuel_clean$fuel_type)[1]
+  )
+)
+
+kable(
+  reference_categories,
+  caption = "Reference categories for regression analysis",
+  booktabs = TRUE,
+  align = c("l", "l")
+)
+```
+
+### Summary of Data Preparation
+
+The final analytical dataset consists of 701 observations and nine variables, with no missing values. All original observations were retained, and the transmission codes were consolidated into five broader categories to reduce model complexity and improve interpretability.
+
+Numerical predictors were retained in their original units to facilitate the practical interpretation of regression coefficients. All vehicle classes and fuel types were retained at this stage, although the limited representation of certain categories, particularly diesel and ethanol vehicles, may affect the precision of their estimated coefficients.
+
+The prepared dataset provides the foundation for the exploratory data analysis and subsequent regression modelling.
+
+
 # Exploratory Data Analysis
+
+Exploratory data analysis was conducted to understand the distribution of fuel consumption, examine the characteristics of the explanatory variables, and investigate potential relationships among them. This preliminary analysis provides guidance for regression model specification and helps identify potential statistical issues that require further investigation.
 
 ## Descriptive Statistics
 
+### Numerical Variables
+
+Descriptive statistics were calculated for combined fuel consumption, engine size, and cylinder count to examine their central tendency, dispersion, and range.
+
+```{r numerical-descriptive-statistics}
+numerical_summary <- fuel_clean %>%
+  select(fuel_consumption, engine_size, cylinders) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "Variable",
+    values_to = "Value"
+  ) %>%
+  group_by(Variable) %>%
+  summarise(
+    Mean = mean(Value),
+    SD = sd(Value),
+    Min = min(Value),
+    Q1 = quantile(Value, 0.25),
+    Median = median(Value),
+    Q3 = quantile(Value, 0.75),
+    Max = max(Value),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Variable = case_when(
+      Variable == "fuel_consumption" ~ "Fuel consumption",
+      Variable == "engine_size" ~ "Engine size",
+      Variable == "cylinders" ~ "Cylinders"
+    )
+  )
+
+kable(
+  numerical_summary,
+  digits = 2,
+  caption = "Descriptive statistics of numerical variables",
+  booktabs = TRUE
+)
+```
+
+The average combined fuel consumption is 10.89 L/100 km, with a standard deviation of 2.81 L/100 km. Fuel consumption ranges from 4.4 to 25.0 L/100 km, indicating considerable variation in fuel efficiency across vehicle configurations. The middle 50% of observations have fuel consumption ratings between 8.8 and 12.6 L/100 km.
+
+Engine size averages 2.99 litres and ranges from 1.2 to 8.0 litres, reflecting substantial differences in engine displacement. The median cylinder count is four, with the middle 50% of observations having between four and six cylinders. Some configurations have considerably larger engines and higher cylinder counts, which may warrant particular attention during regression diagnostics.
+
+Overall, the variability observed in these numerical variables provides a useful basis for investigating the relationship between engine characteristics and fuel consumption.
+
+### Categorical Variables
+
+The distribution of vehicle classes was examined to assess the representation of different vehicle categories in the dataset. Transmission and fuel type frequencies were previously presented in the data preparation section.
+
+```{r vehicle-class-distribution, fig.height=5.5, fig.cap="Distribution of vehicle classes in the analytical dataset."}
+fuel_clean %>%
+  count(vehicle_class) %>%
+  ggplot(
+    aes(x = reorder(vehicle_class, n), y = n)
+  ) +
+  geom_col(fill = "#356A91", width = 0.7) +
+  geom_text(
+    aes(label = n),
+    hjust = -0.2,
+    size = 3.5
+  ) +
+  coord_flip() +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    x = "Vehicle class",
+    y = "Number of observations"
+  )
+```
+
+The distribution of vehicle classes is uneven. Small and standard sport utility vehicles are the two most represented categories, accounting for 179 and 141 observations, respectively. Together, they represent approximately 45.6% of the dataset.
+
+In contrast, mid-size station wagons, minivans, and small pickup trucks are among the least represented categories. This imbalance may affect the precision of the estimated regression coefficients for less frequent vehicle classes.
+
+These differences in representation should be considered when interpreting the regression results. However, all vehicle classes are retained at this stage to preserve the diversity of vehicle configurations available in the dataset.
+
 ## Distribution of Fuel Consumption
 
+The distribution of combined fuel consumption was examined using a histogram and a boxplot. These visualizations provide complementary information about the shape, central tendency, dispersion, and presence of potentially unusual observations in the response variable.
+
+### Histogram of Fuel Consumption
+
+```{r fuel-consumption-histogram, fig.cap="Distribution of combined fuel consumption."}
+ggplot(fuel_clean, aes(x = fuel_consumption)) +
+  geom_histogram(
+    binwidth = 0.5,
+    fill = "#356A91",
+    color = "white",
+    boundary = 0
+  ) +
+  geom_vline(
+    xintercept = mean(fuel_clean$fuel_consumption),
+    color = "#B94A48",
+    linetype = "dashed",
+    linewidth = 0.9
+  ) +
+  geom_vline(
+    xintercept = median(fuel_clean$fuel_consumption),
+    color = "#333333",
+    linetype = "dotted",
+    linewidth = 0.9
+  ) +
+  labs(
+    x = "Combined fuel consumption (L/100 km)",
+    y = "Frequency",
+    caption = "Red dashed line: mean; black dotted line: median."
+  )
+```
+
+The distribution of combined fuel consumption is approximately unimodal and slightly right-skewed, with most observations concentrated between 7 and 15 L/100 km. The mean (10.89 L/100 km) is slightly higher than the median (10.80 L/100 km), which is consistent with the presence of a longer upper tail.
+
+Although most vehicle configurations have moderate fuel consumption ratings, a small number exhibit substantially higher consumption. This variation may reflect differences in engine characteristics, vehicle design, and other technical factors that will be investigated through regression analysis.
+
+### Boxplot of Fuel Consumption
+
+```{r fuel-consumption-boxplot, fig.height=3, fig.cap="Boxplot of combined fuel consumption."}
+ggplot(fuel_clean, aes(x = fuel_consumption, y = "")) +
+  geom_boxplot(
+    fill = "#356A91",
+    alpha = 0.7,
+    width = 0.4,
+    outlier.color = "#B94A48",
+    outlier.size = 2
+  ) +
+  labs(
+    x = "Combined fuel consumption (L/100 km)",
+    y = NULL
+  ) +
+  theme(
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    panel.grid.major.y = element_blank()
+  )
+```
+
+### Identification of Potential Outliers
+
+The interquartile range (IQR) method was used to identify unusually low or high fuel consumption values. Observations below the first quartile minus 1.5 times the IQR or above the third quartile plus 1.5 times the IQR were flagged for further examination.
+
+```{r fuel-consumption-outliers}
+q1 <- quantile(fuel_clean$fuel_consumption, 0.25)
+q3 <- quantile(fuel_clean$fuel_consumption, 0.75)
+
+iqr_value <- IQR(fuel_clean$fuel_consumption)
+
+lower_fence <- q1 - 1.5 * iqr_value
+upper_fence <- q3 + 1.5 * iqr_value
+
+outlier_summary <- tibble(
+  Statistic = c(
+    "First quartile",
+    "Third quartile",
+    "Interquartile range",
+    "Lower fence",
+    "Upper fence",
+    "Observations below lower fence",
+    "Observations above upper fence"
+  ),
+  Value = c(
+    q1,
+    q3,
+    iqr_value,
+    lower_fence,
+    upper_fence,
+    sum(fuel_clean$fuel_consumption < lower_fence),
+    sum(fuel_clean$fuel_consumption > upper_fence)
+  )
+)
+
+kable(
+  outlier_summary,
+  digits = 2,
+  caption = "Identification of potential fuel consumption outliers",
+  booktabs = TRUE,
+  align = c("l", "r")
+)
+```
+The boxplot indicates that the middle 50% of fuel consumption ratings lie between 8.8 and 12.6 L/100 km, corresponding to an interquartile range of 3.8 L/100 km.
+
+Using the 1.5 IQR criterion, six observations were identified above the upper fence of 18.3 L/100 km, representing approximately 0.86% of the dataset. No observations were identified below the lower fence of 3.1 L/100 km.
+
+These observations are not necessarily erroneous, as certain vehicle configurations may legitimately exhibit high fuel consumption. Therefore, all observations were retained. Their potential influence on regression estimates will be examined during model diagnostics.
+
 ## Relationships Between Variables
+
+The relationships between combined fuel consumption and the candidate explanatory variables were examined to identify relevant patterns and guide the specification of the regression models. Particular attention was given to the direction and strength of associations, potential nonlinear relationships, and correlations among numerical explanatory variables.
+
+### Relationships with Numerical Predictors
+
+#### Engine Size and Fuel Consumption
+
+```{r engine-size-relationship, fig.cap="Relationship between engine size and combined fuel consumption."}
+ggplot(
+  fuel_clean,
+  aes(x = engine_size, y = fuel_consumption)
+) +
+  geom_point(
+    color = "#356A91",
+    alpha = 0.45,
+    size = 1.8
+  ) +
+  geom_smooth(
+    aes(color = "Linear regression"),
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    linewidth = 1
+  ) +
+  geom_smooth(
+    aes(color = "LOESS"),
+    method = "loess",
+    formula = y ~ x,
+    se = FALSE,
+    linewidth = 1,
+    linetype = "dashed"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Linear regression" = "#B94A48",
+      "LOESS" = "#238B45"
+    )
+  ) +
+  labs(
+    x = "Engine size (L)",
+    y = "Combined fuel consumption (L/100 km)",
+    color = NULL
+  ) +
+  theme(legend.position = "bottom")
+```
+
+The scatterplot reveals a clear positive association between engine size and combined fuel consumption. Vehicles with larger engines generally exhibit higher fuel consumption ratings.
+
+The fitted linear regression line and LOESS curve follow similar patterns across most of the observed engine size range, suggesting that a linear relationship provides a reasonable initial approximation. Although some local departures from linearity are visible, there is no pronounced curvature that immediately warrants a nonlinear specification.
+
+However, considerable variation in fuel consumption is observed among vehicles with similar engine sizes, particularly between 2.0 and 3.0 litres. This suggests that engine size alone may not fully explain differences in fuel consumption and supports the inclusion of additional explanatory variables in the multiple regression analysis.
+
+The observation with an 8.0-litre engine and fuel consumption of 25.0 L/100 km also warrants further examination during leverage and influence diagnostics.
+
+#### Cylinder Count and Fuel Consumption
+
+```{r cylinders-relationship, fig.cap="Distribution of combined fuel consumption by cylinder count."}
+ggplot(
+  fuel_clean,
+  aes(
+    x = factor(cylinders),
+    y = fuel_consumption
+  )
+) +
+  geom_boxplot(
+    fill = "#356A91",
+    alpha = 0.7,
+    outlier.color = "#B94A48"
+  ) +
+  labs(
+    x = "Number of cylinders",
+    y = "Combined fuel consumption (L/100 km)"
+  )
+```
+
+```{r cylinder-group-summary}
+fuel_clean %>%
+  group_by(cylinders) %>%
+  summarise(
+    Observations = n(),
+    Mean = mean(fuel_consumption),
+    Median = median(fuel_consumption),
+    SD = sd(fuel_consumption),
+    .groups = "drop"
+  ) %>%
+  rename(Cylinders = cylinders) %>%
+  kable(
+    digits = 2,
+    caption = "Fuel consumption statistics by cylinder count",
+    booktabs = TRUE
+  )
+```
+
+Fuel consumption generally increases with cylinder count. Vehicles with four cylinders have an average fuel consumption of 9.03 L/100 km, compared with 11.78 L/100 km for six-cylinder vehicles and 14.33 L/100 km for eight-cylinder vehicles.
+
+The boxplots show a progressive increase in median fuel consumption across cylinder categories, indicating a positive association between cylinder count and fuel consumption. Nevertheless, variation within individual categories suggests that other vehicle characteristics also contribute to differences in fuel efficiency.
+
+The five-cylinder and sixteen-cylinder categories each contain only one observation, limiting the conclusions that can be drawn about these configurations. Cylinder count is therefore initially retained as a numerical predictor rather than treated as a categorical variable. The adequacy of this specification will be evaluated during regression modelling.
+
+### Correlation Analysis
+
+Pearson correlation coefficients were calculated to quantify the direction and strength of the linear relationships among the numerical variables. Particular attention was given to the correlation between engine size and cylinder count, as a strong relationship between explanatory variables may affect the precision and interpretation of multiple regression coefficients.
+
+```{r correlation-matrix}
+correlation_matrix <- fuel_clean %>%
+  select(
+    `Fuel consumption` = fuel_consumption,
+    `Engine size` = engine_size,
+    Cylinders = cylinders
+  ) %>%
+  cor(method = "pearson")
+
+kable(
+  correlation_matrix,
+  digits = 4,
+  caption = "Pearson correlation matrix of numerical variables",
+  booktabs = TRUE
+)
+```
+
+```{r engine-cylinder-relationship, fig.cap="Relationship between engine size and cylinder count."}
+ggplot(
+  fuel_clean,
+  aes(x = cylinders, y = engine_size)
+) +
+  geom_jitter(
+    width = 0.12,
+    height = 0,
+    color = "#356A91",
+    alpha = 0.45,
+    size = 1.8
+  ) +
+  geom_smooth(
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    color = "#B94A48",
+    linewidth = 1
+  ) +
+  scale_x_continuous(
+    breaks = sort(unique(fuel_clean$cylinders))
+  ) +
+  labs(
+    x = "Number of cylinders",
+    y = "Engine size (L)"
+  )
+```
+
+The correlation matrix reveals strong positive linear associations between fuel consumption and both engine size (r = 0.7725) and cylinder count (r = 0.7643). Engine size exhibits a slightly stronger association with fuel consumption, although both variables appear to be relevant explanatory factors.
+
+More importantly, engine size and cylinder count are very strongly correlated (r = 0.9238), as further illustrated by the scatterplot. This relationship is mechanically understandable, since engines with more cylinders generally have larger displacement.
+
+However, the strong correlation raises concerns about potential multicollinearity when both variables are included in the same regression model. This may increase the standard errors of the estimated coefficients and make it difficult to distinguish their individual associations with fuel consumption.
+
+Both variables are retained as candidate predictors at this stage. Their individual and combined contributions will be evaluated through alternative regression models, variance inflation factors, and appropriate statistical tests before determining the final model specification.
+
+### Relationships with Categorical Predictors
+
+The distribution of combined fuel consumption was compared across vehicle classes, transmission types, and fuel types using grouped boxplots. These comparisons provide preliminary evidence of differences among vehicle categories before accounting for other explanatory variables through multiple regression.
+
+#### Vehicle Class and Fuel Consumption
+
+```{r vehicle-class-fuel-consumption, fig.height=5.5, fig.cap="Distribution of combined fuel consumption by vehicle class."}
+ggplot(
+  fuel_clean,
+  aes(
+    x = reorder(
+      vehicle_class,
+      fuel_consumption,
+      FUN = median
+    ),
+    y = fuel_consumption
+  )
+) +
+  geom_boxplot(
+    fill = "#356A91",
+    alpha = 0.7,
+    outlier.color = "#B94A48"
+  ) +
+  coord_flip() +
+  labs(
+    x = "Vehicle class",
+    y = "Combined fuel consumption (L/100 km)"
+  )
+```
+
+Fuel consumption varies considerably across vehicle classes. Standard sport utility vehicles and standard pickup trucks exhibit the highest median fuel consumption, while small station wagons, mid-size vehicles, and compact vehicles generally have lower consumption ratings.
+
+Two-seater vehicles exhibit substantial variability, including the highest fuel consumption value in the dataset. This may reflect differences in engine characteristics and performance-oriented vehicle designs within this category.
+
+Although differences are visible across vehicle classes, considerable overlap exists between their distributions. Multiple regression is therefore needed to determine whether vehicle class remains associated with fuel consumption after accounting for engine characteristics and other explanatory variables.
+
+#### Transmission Type and Fuel Consumption
+
+```{r transmission-fuel-consumption, fig.cap="Distribution of combined fuel consumption by transmission type."}
+ggplot(
+  fuel_clean,
+  aes(
+    x = reorder(
+      transmission_type,
+      fuel_consumption,
+      FUN = median
+    ),
+    y = fuel_consumption
+  )
+) +
+  geom_boxplot(
+    fill = "#356A91",
+    alpha = 0.7,
+    outlier.color = "#B94A48"
+  ) +
+  coord_flip() +
+  labs(
+    x = "Transmission type",
+    y = "Combined fuel consumption (L/100 km)"
+  )
+```
+
+Vehicles equipped with continuously variable transmissions generally exhibit the lowest fuel consumption, while vehicles with conventional automatic transmissions have the highest median consumption. Manual transmissions and automatic transmissions with select shift display relatively similar distributions.
+
+Automated manual transmissions exhibit several unusually high fuel consumption values, including the maximum observed in the dataset.
+
+These differences should not be attributed exclusively to transmission technology, since transmission types may be associated with different engine sizes, vehicle classes, and performance characteristics. Their adjusted associations with fuel consumption will be investigated through multiple regression.
+
+#### Fuel Type and Fuel Consumption
+
+```{r fuel-type-fuel-consumption, fig.cap="Distribution of combined fuel consumption by fuel type."}
+ggplot(
+  fuel_clean,
+  aes(
+    x = reorder(
+      fuel_type,
+      fuel_consumption,
+      FUN = median
+    ),
+    y = fuel_consumption
+  )
+) +
+  geom_boxplot(
+    fill = "#356A91",
+    alpha = 0.7,
+    outlier.color = "#B94A48"
+  ) +
+  coord_flip() +
+  labs(
+    x = "Fuel type",
+    y = "Combined fuel consumption (L/100 km)"
+  )
+```
+
+Vehicles using premium gasoline generally exhibit higher fuel consumption than those using regular gasoline. Ethanol (E85) vehicles display the highest median fuel consumption, while diesel vehicles exhibit a relatively narrow distribution.
+
+However, the ethanol and diesel categories contain only three and thirteen observations, respectively. Consequently, comparisons involving these categories should be interpreted cautiously.
+
+Differences in fuel consumption across fuel types may reflect both the characteristics of the fuels and differences in the vehicles that use them. Furthermore, volumetric fuel consumption does not directly account for differences in energy content across fuels. The multiple regression analysis will help assess these associations while accounting for other observed vehicle characteristics.
+
+### Summary of Exploratory Findings
+
+The exploratory analysis identified several patterns relevant to the subsequent regression analysis:
+
+- Fuel consumption exhibits considerable variability and a slightly right-skewed distribution.
+- Engine size and cylinder count both have strong positive associations with fuel consumption.
+- The relationship between engine size and fuel consumption appears approximately linear.
+- The strong correlation between engine size and cylinder count raises concerns about multicollinearity.
+- Fuel consumption distributions differ across vehicle classes, transmission types, and fuel types.
+- Several unusual observations and sparsely represented categories require particular attention during model diagnostics and interpretation.
+
+These findings support the development of simple and multiple linear regression models. All observations and candidate explanatory variables are retained initially, with subsequent model specification and refinement guided by statistical inference and diagnostic results.
 
 # Statistical Analysis
 
