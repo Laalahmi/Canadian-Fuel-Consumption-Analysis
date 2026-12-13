@@ -858,28 +858,3941 @@ These findings support the development of simple and multiple linear regression 
 
 # Statistical Analysis
 
+The statistical analysis begins with simple linear regression to investigate the individual relationship between engine size and fuel consumption. Multiple linear regression is subsequently employed to examine the associations of additional vehicle characteristics while accounting for other explanatory variables.
+
+Model estimation, statistical inference, diagnostic procedures, and model comparison are used to develop a statistically adequate and interpretable regression model.
+
 ## Simple Linear Regression
+
+### Model Specification
+
+Based on the exploratory analysis, engine size was selected as the initial explanatory variable because of its strong positive association with combined fuel consumption and the approximately linear relationship observed in the scatterplot.
+
+The simple linear regression model is specified as:
+
+$$
+Y_i = \beta_0 + \beta_1 X_i + \varepsilon_i,
+\qquad i = 1,\ldots,701.
+$$
+
+where:
+
+- $Y_i$ represents combined fuel consumption (L/100 km).
+- $X_i$ represents engine size (L).
+- $\beta_0$ is the population intercept.
+- $\beta_1$ is the population slope.
+- $\varepsilon_i$ is the random error term.
+
+The slope parameter represents the expected difference in mean fuel consumption associated with a one-litre increase in engine size.
+
+The model parameters are estimated using ordinary least squares (OLS), which minimizes the residual sum of squares:
+
+$$
+SSE = \sum_{i=1}^{n}(y_i-\hat{y}_i)^2.
+$$
+
+For conventional statistical inference, the model assumes independent errors with zero mean, constant variance, and normality. The adequacy of these assumptions will be investigated through regression diagnostics.
+
+### Model Estimation
+
+```{r slr-engine-model}
+slr_engine <- lm(
+  fuel_consumption ~ engine_size,
+  data = fuel_clean
+)
+```
+
+```{r slr-engine-coefficients}
+slr_coefficients <- tidy(
+  slr_engine,
+  conf.int = TRUE,
+  conf.level = 0.95
+) %>%
+  mutate(
+    term = if_else(
+      term == "(Intercept)",
+      "Intercept",
+      "Engine size"
+    )
+  ) %>%
+  select(
+    Parameter = term,
+    Estimate = estimate,
+    `Std. Error` = std.error,
+    `t-statistic` = statistic,
+    `p-value` = p.value,
+    `Lower 95% CI` = conf.low,
+    `Upper 95% CI` = conf.high
+  ) %>%
+  mutate(
+    `p-value` = format.pval(
+      `p-value`,
+      digits = 3,
+      eps = 0.001
+    )
+  )
+
+kable(
+  slr_coefficients,
+  digits = 4,
+  caption = "Estimated coefficients of the simple linear regression model",
+  booktabs = TRUE
+)
+```
+
+The estimated regression equation is:
+
+$$
+\hat{Y} =
+`r round(coef(slr_engine)[1], 4)`
++
+`r round(coef(slr_engine)[2], 4)`X.
+$$
+
+The estimated slope indicates that a one-litre increase in engine size is associated with an increase of approximately 1.84 L/100 km in mean combined fuel consumption. This result is consistent with the positive relationship observed during the exploratory analysis.
+
+The estimated intercept is 5.3866 L/100 km, representing the predicted mean fuel consumption when engine size equals zero. However, since zero lies outside the observed engine size range of 1.2 to 8.0 litres, the intercept has no meaningful practical interpretation in this context.
+
+### Hypothesis Testing for the Slope
+
+To determine whether engine size is significantly associated with fuel consumption, the following hypotheses were tested:
+
+$$
+H_0:\beta_1=0
+\qquad \text{versus} \qquad
+H_a:\beta_1\neq0.
+$$
+
+At the 5% significance level, the estimated slope produced a t-statistic of 32.1643 with 699 degrees of freedom and a p-value below 0.001. Consequently, the null hypothesis is rejected under the conventional regression assumptions, providing strong statistical evidence of a positive linear association between engine size and fuel consumption.
+
+The 95% confidence interval for the slope is (1.7310, 1.9560). This indicates that a one-litre increase in engine size is associated with an estimated increase in mean fuel consumption of between 1.73 and 1.96 L/100 km.
+
+Since the confidence interval excludes zero, its conclusion is consistent with the hypothesis test. These inferential results remain subject to the adequacy of the regression assumptions.
+
+### Goodness of Fit
+
+The goodness of fit of the simple linear regression model was assessed using the coefficient of determination, adjusted coefficient of determination, and residual standard error.
+
+```{r slr-engine-fit}
+slr_fit <- glance(slr_engine)
+
+slr_fit_summary <- tibble(
+  Statistic = c(
+    "Number of observations",
+    "R-squared",
+    "Adjusted R-squared",
+    "Residual standard error",
+    "Residual degrees of freedom"
+  ),
+  Value = c(
+    nobs(slr_engine),
+    slr_fit$r.squared,
+    slr_fit$adj.r.squared,
+    slr_fit$sigma,
+    df.residual(slr_engine)
+  )
+)
+
+kable(
+  slr_fit_summary,
+  digits = 4,
+  caption = "Goodness-of-fit statistics for the simple linear regression model",
+  booktabs = TRUE,
+  align = c("l", "r")
+)
+```
+
+The coefficient of determination is 0.5968, indicating that approximately 59.68% of the observed variability in combined fuel consumption is explained by its linear relationship with engine size. The remaining 40.32% is not explained by this model and may reflect other vehicle characteristics, omitted factors, and limitations of the model specification.
+
+The adjusted coefficient of determination is 0.5962, which is close to the unadjusted value. The residual standard error is 1.7879 L/100 km, providing an estimate of the typical magnitude of residual variation around the fitted regression line.
+
+Although engine size alone explains a substantial proportion of fuel consumption variability, considerable unexplained variation remains. This supports investigating additional explanatory variables through multiple linear regression.
+
+### Analysis of Variance
+
+The total variability in fuel consumption was decomposed into variability explained by the regression model and unexplained residual variability.
+
+$$
+SST = SSR + SSE
+$$
+
+```{r slr-engine-anova}
+slr_anova <- anova(slr_engine)
+
+slr_anova_table <- tibble(
+  Source = c("Regression", "Error", "Total"),
+  DF = c(
+    slr_anova$Df,
+    sum(slr_anova$Df)
+  ),
+  SS = c(
+    slr_anova$`Sum Sq`,
+    sum(slr_anova$`Sum Sq`)
+  ),
+  MS = c(
+    slr_anova$`Mean Sq`,
+    NA_real_
+  ),
+  F = c(
+    slr_anova$`F value`[1],
+    NA_real_,
+    NA_real_
+  ),
+  `p-value` = c(
+    format.pval(
+      slr_anova$`Pr(>F)`[1],
+      digits = 3,
+      eps = 0.001
+    ),
+    "",
+    ""
+  )
+)
+
+kable(
+  slr_anova_table,
+  digits = 4,
+  caption = "ANOVA table for the simple linear regression model",
+  booktabs = TRUE
+)
+```
+
+The ANOVA results show that the regression sum of squares is 3307.056, while the residual sum of squares is 2234.456.
+
+The overall regression F-test yields an F-statistic of 1034.539 with 1 and 699 degrees of freedom and a p-value below 0.001. Under the conventional regression assumptions, the null hypothesis that the slope equals zero is therefore rejected at the 5% significance level.
+
+This result indicates that the regression model containing engine size provides a statistically significant improvement over an intercept-only model. The conclusion is consistent with the individual t-test for the slope, as expected in simple linear regression.
+
+However, statistical significance alone does not establish model adequacy. Further analysis is required to evaluate the regression assumptions and determine whether additional vehicle characteristics improve the model.
+
+### Preliminary Model Diagnostics
+
+Preliminary residual diagnostics were conducted to assess whether the simple linear regression model provides an adequate initial representation of the relationship between engine size and fuel consumption.
+
+```{r slr-residual-diagnostics, fig.width=7, fig.height=4, fig.cap="Residual diagnostics for the simple linear regression model."}
+par(mfrow = c(1, 2))
+
+plot(slr_engine, which = 1)
+plot(slr_engine, which = 2)
+
+par(mfrow = c(1, 1))
+```
+
+The Breusch-Pagan test was also performed to investigate whether the error variance is constant.
+
+```{r slr-breusch-pagan}
+slr_bp <- bptest(slr_engine)
+
+tibble(
+  Statistic = unname(slr_bp$statistic),
+  DF = unname(slr_bp$parameter),
+  `p-value` = format.pval(
+    slr_bp$p.value,
+    digits = 3,
+    eps = 0.001
+  )
+) %>%
+  kable(
+    digits = 4,
+    caption = "Breusch-Pagan test for the simple linear regression model",
+    booktabs = TRUE
+  )
+```
+
+The residuals-versus-fitted plot shows that residuals are generally distributed around zero. However, the smoothing curve exhibits some departures from the horizontal reference line, particularly at higher fitted values, suggesting that the simple linear regression model may not fully capture the relationship between engine size and fuel consumption.
+
+The normal Q-Q plot shows reasonable agreement with the theoretical normal distribution in its central portion, although departures are observed in both tails.
+
+The Breusch-Pagan test produced a test statistic of 0.5593 with one degree of freedom and a p-value of 0.455. At the 5% significance level, the null hypothesis of constant error variance is not rejected. Therefore, the test provides insufficient evidence of heteroscedasticity.
+
+Overall, engine size provides substantial explanatory power, but the residual patterns and remaining unexplained variability suggest that additional vehicle characteristics may improve the model. Consequently, multiple linear regression is considered in the following section.
 
 ## Multiple Linear Regression
 
+### Model Specification
+
+While the simple linear regression model establishes the individual association between engine size and fuel consumption, it does not account for differences in other vehicle characteristics.
+
+An initial multiple linear regression model was therefore specified using all five candidate explanatory variables: engine size, cylinder count, vehicle class, transmission type, and fuel type.
+
+The model is expressed as:
+
+$$
+\begin{aligned}
+Y_i ={}& \beta_0 + \beta_1 X_{1i}
++ \beta_2 X_{2i} \\
+&+ \sum_{j=1}^{12}\gamma_j V_{ij}\\
+&+ \sum_{k=1}^{4}\delta_k T_{ik}\\
+&+ \sum_{l=1}^{3}\theta_l F_{il}
++ \varepsilon_i.
+\end{aligned}
+$$
+
+where:
+
+- $Y_i$ is combined fuel consumption (L/100 km).
+- $X_{1i}$ is engine size (L).
+- $X_{2i}$ is cylinder count.
+- $V_{ij}$ represents vehicle class indicator variables.
+- $T_{ik}$ represents transmission type indicator variables.
+- $F_{il}$ represents fuel type indicator variables.
+- $\varepsilon_i$ is the random error term.
+
+Compact vehicles, automatic transmissions, and regular gasoline serve as the reference categories.
+
+The model contains 21 explanatory coefficients and an intercept. Each regression coefficient represents an estimated association with mean fuel consumption while holding the other explanatory variables constant.
+
+An additive specification was selected initially, without interaction or polynomial terms. More complex specifications will be considered if supported by statistical inference and diagnostic results.
+
+### Model Estimation
+
+```{r mlr-full-model}
+mlr_full <- lm(
+  fuel_consumption ~ engine_size +
+    cylinders +
+    vehicle_class +
+    transmission_type +
+    fuel_type,
+  data = fuel_clean
+)
+```
+
+```{r mlr-coefficients}
+mlr_coefficients <- tidy(
+  mlr_full,
+  conf.int = TRUE,
+  conf.level = 0.95
+) %>%
+  mutate(
+    term = case_when(
+      term == "(Intercept)" ~ "Intercept",
+      term == "engine_size" ~ "Engine size",
+      term == "cylinders" ~ "Cylinders",
+      TRUE ~ term
+    ),
+    term = str_replace(
+      term, "^vehicle_class", "Class: "
+    ),
+    term = str_replace(
+      term, "^transmission_type", "Trans.: "
+    ),
+    term = str_replace(
+      term, "^fuel_type", "Fuel: "
+    )
+  ) %>%
+  select(
+    Parameter = term,
+    Estimate = estimate,
+    SE = std.error,
+    t = statistic,
+    `p-value` = p.value,
+    `Lower CI` = conf.low,
+    `Upper CI` = conf.high
+  ) %>%
+  mutate(
+    `p-value` = format.pval(
+      `p-value`,
+      digits = 3,
+      eps = 0.001
+    )
+  )
+
+kable(
+  mlr_coefficients,
+  digits = 4,
+  caption = "Estimated coefficients of the initial multiple linear regression model",
+  booktabs = TRUE
+)
+```
+
+### Interpretation of Estimated Coefficients
+
+Both engine size and cylinder count exhibit statistically significant positive associations with fuel consumption after accounting for the other explanatory variables. Holding the remaining variables constant, a one-litre increase in engine size is associated with an estimated increase of 0.6532 L/100 km in mean fuel consumption, while an additional cylinder is associated with an increase of 0.5504 L/100 km.
+
+The engine size coefficient decreases considerably compared with the simple linear regression estimate of 1.8435. This suggests that part of its marginal association with fuel consumption overlaps with information captured by other vehicle characteristics. Despite the strong correlation between engine size and cylinder count, both predictors remain statistically significant in the initial multiple regression model.
+
+Several vehicle classes exhibit significantly higher estimated mean fuel consumption than compact vehicles. In particular, standard pickup trucks and standard sport utility vehicles consume an estimated 2.33 and 1.55 L/100 km more, respectively, after accounting for the other explanatory variables. In contrast, the differences for full-size vehicles, mid-size vehicles, minivans, mid-size station wagons, and subcompact vehicles are not statistically significant at the 5% level.
+
+Regarding transmission type, continuously variable transmissions are associated with an estimated reduction of 2.22 L/100 km relative to conventional automatic transmissions. Automated manual transmissions and automatic transmissions with select shift also exhibit significantly lower estimated mean fuel consumption. The difference between manual and automatic transmissions is not statistically significant.
+
+Compared with regular gasoline, premium gasoline is associated with an estimated increase of 0.72 L/100 km, while diesel is associated with a reduction of 2.16 L/100 km. Ethanol (E85) is associated with an estimated increase of 3.82 L/100 km. However, the limited representation of diesel and ethanol vehicles warrants caution when interpreting these estimates.
+
+These results represent adjusted statistical associations rather than causal effects. Furthermore, their statistical significance is evaluated using conventional regression standard errors and remains subject to the adequacy of the model assumptions.
+
+### Goodness of Fit
+
+```{r mlr-goodness-of-fit}
+mlr_fit <- glance(mlr_full)
+
+mlr_fit_summary <- tibble(
+  Statistic = c(
+    "Number of observations",
+    "Number of estimated parameters",
+    "R-squared",
+    "Adjusted R-squared",
+    "Residual standard error",
+    "Residual degrees of freedom",
+    "Overall F-statistic"
+  ),
+  Value = c(
+    nobs(mlr_full),
+    mlr_full$rank,
+    mlr_fit$r.squared,
+    mlr_fit$adj.r.squared,
+    mlr_fit$sigma,
+    df.residual(mlr_full),
+    mlr_fit$statistic
+  )
+)
+
+kable(
+  mlr_fit_summary,
+  digits = 4,
+  caption = "Goodness-of-fit statistics for the initial multiple linear regression model",
+  booktabs = TRUE,
+  align = c("l", "r")
+)
+```
+
+The initial multiple linear regression model achieves a coefficient of determination of 0.7715, indicating that approximately 77.15% of the observed variability in combined fuel consumption is explained by the included vehicle characteristics.
+
+The adjusted coefficient of determination is 0.7645, accounting for the number of estimated parameters. The residual standard error is 1.3655 L/100 km, representing the estimated magnitude of residual variation around the fitted model.
+
+These results indicate that the model captures a substantial proportion of fuel consumption variability. Nevertheless, goodness-of-fit measures alone do not establish statistical adequacy, and further inference and diagnostic analysis are required.
+
+### Comparison with Simple Linear Regression
+
+```{r initial-model-comparison}
+initial_comparison <- tibble(
+  Model = c(
+    "Simple linear regression",
+    "Multiple linear regression"
+  ),
+  `R-squared` = c(
+    slr_fit$r.squared,
+    mlr_fit$r.squared
+  ),
+  `Adjusted R-squared` = c(
+    slr_fit$adj.r.squared,
+    mlr_fit$adj.r.squared
+  ),
+  `Residual SE` = c(
+    slr_fit$sigma,
+    mlr_fit$sigma
+  ),
+  SSE = c(
+    deviance(slr_engine),
+    deviance(mlr_full)
+  )
+)
+
+kable(
+  initial_comparison,
+  digits = 4,
+  caption = "Comparison of simple and multiple linear regression models",
+  booktabs = TRUE
+)
+```
+
+The multiple linear regression model provides a substantially better fit than the simple linear regression model. The coefficient of determination increases from 0.5968 to 0.7715, representing an improvement of 17.47 percentage points.
+
+Importantly, the adjusted coefficient of determination also increases from 0.5962 to 0.7645, suggesting that the improvement is not simply attributable to the inclusion of additional parameters.
+
+The residual standard error decreases from 1.7879 to 1.3655 L/100 km, while the residual sum of squares decreases by approximately 43.34%.
+
+These findings support the inclusion of additional vehicle characteristics when modelling fuel consumption. A formal partial F-test will subsequently be used to determine whether the additional predictors jointly provide a statistically significant improvement over the simple linear regression model.
+
 ## Statistical Inference
+
+Statistical inference was conducted to evaluate the overall significance of the initial multiple regression model, assess its improvement over simple linear regression, and investigate the individual contributions of the explanatory variables.
+
+All hypothesis tests were conducted using a significance level of $\alpha=0.05$.
+
+### Overall Significance of the Multiple Regression Model
+
+The overall F-test evaluates whether at least one explanatory coefficient differs from zero.
+
+The hypotheses are:
+
+$$
+H_0:\beta_1=\beta_2=\cdots=\beta_{21}=0
+$$
+
+$$
+H_a:\text{At least one slope coefficient is nonzero.}
+$$
+
+The test statistic is:
+
+$$
+F=\frac{SSR/(p-1)}{SSE/(n-p)},
+$$
+
+where $p$ denotes the total number of estimated parameters, including the intercept.
+
+```{r mlr-overall-f-test}
+overall_f <- summary(mlr_full)$fstatistic
+
+overall_f_table <- tibble(
+  `F-statistic` = unname(overall_f[1]),
+  `Numerator DF` = unname(overall_f[2]),
+  `Denominator DF` = unname(overall_f[3]),
+  `p-value` = format.pval(
+    pf(
+      overall_f[1],
+      overall_f[2],
+      overall_f[3],
+      lower.tail = FALSE
+    ),
+    digits = 3,
+    eps = 0.001
+  )
+)
+
+kable(
+  overall_f_table,
+  digits = 4,
+  caption = "Overall F-test for the multiple regression model",
+  booktabs = TRUE
+)
+```
+
+The overall F-test yields an F-statistic of 109.1841 with 21 and 679 degrees of freedom and a p-value below 0.001. At the 5% significance level, the null hypothesis that all explanatory coefficients are simultaneously equal to zero is rejected.
+
+This provides strong statistical evidence that at least one explanatory variable is associated with fuel consumption. The multiple regression model therefore provides a statistically significant improvement over an intercept-only model, subject to the conventional regression assumptions.
+
+### Comparison of Nested Regression Models
+
+A partial F-test was conducted to determine whether the additional explanatory variables jointly improve the model beyond engine size alone.
+
+The simple linear regression model was treated as the reduced model, while the initial multiple linear regression model was treated as the full model.
+
+The partial F-statistic is:
+
+$$
+F =
+\frac{(SSE_R-SSE_F)/(df_R-df_F)}
+{SSE_F/df_F}.
+$$
+
+```{r nested-model-f-test}
+nested_test <- anova(slr_engine, mlr_full)
+
+nested_table <- tibble(
+  Model = c("Reduced model", "Full model"),
+  `Residual DF` = nested_test$Res.Df,
+  SSE = nested_test$RSS,
+  `Difference DF` = nested_test$Df,
+  `Difference SS` = nested_test$`Sum of Sq`,
+  F = nested_test$F,
+  `p-value` = c(
+    "",
+    format.pval(
+      nested_test$`Pr(>F)`[2],
+      digits = 3,
+      eps = 0.001
+    )
+  )
+)
+
+kable(
+  nested_table,
+  digits = 4,
+  caption = "Partial F-test comparing simple and multiple regression models",
+  booktabs = TRUE
+)
+```
+
+The partial F-test comparing the simple and multiple regression models produces an F-statistic of 25.966 with 20 and 679 degrees of freedom and a p-value below 0.001.
+
+The null hypothesis that the additional regression coefficients are jointly equal to zero is therefore rejected at the 5% significance level. The inclusion of cylinder count, vehicle class, transmission type, and fuel type reduces the residual sum of squares by 968.354.
+
+This result provides strong statistical evidence that the additional vehicle characteristics collectively improve the model beyond engine size alone. It also supports the improvement in goodness of fit observed in the previous section.
+
+### Partial F-Tests for Individual Explanatory Variables
+
+Partial F-tests were performed to assess the contribution of each explanatory variable while accounting for all remaining predictors.
+
+For categorical variables, these tests jointly evaluate the regression coefficients associated with all non-reference categories.
+
+```{r partial-f-tests}
+partial_tests <- drop1(mlr_full, test = "F")
+
+partial_test_table <- partial_tests %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Predictor") %>%
+  filter(Predictor != "<none>") %>%
+  transmute(
+    Predictor = case_when(
+      Predictor == "engine_size" ~ "Engine size",
+      Predictor == "cylinders" ~ "Cylinders",
+      Predictor == "vehicle_class" ~ "Vehicle class",
+      Predictor == "transmission_type" ~ "Transmission type",
+      Predictor == "fuel_type" ~ "Fuel type"
+    ),
+    DF = Df,
+    `Extra SS` = `Sum of Sq`,
+    F = `F value`,
+    `p-value` = format.pval(
+      `Pr(>F)`,
+      digits = 3,
+      eps = 0.001
+    ),
+    Decision = if_else(
+      `Pr(>F)` < 0.05,
+      "Reject H0",
+      "Fail to reject H0"
+    )
+  )
+
+kable(
+  partial_test_table,
+  digits = 4,
+  caption = "Partial F-tests for individual explanatory variables",
+  booktabs = TRUE
+)
+```
+
+The partial F-tests indicate that all five explanatory variables make statistically significant contributions to the initial multiple regression model after accounting for the remaining predictors.
+
+Despite their strong correlation, both engine size and cylinder count provide additional explanatory information. Removing either variable results in a statistically significant deterioration in model fit.
+
+Vehicle class, transmission type, and fuel type are also jointly significant. Although some individual categorical coefficients are not statistically significant, the corresponding categorical variables contribute significantly to the model when their coefficients are evaluated collectively.
+
+Based on these results, there is no immediate statistical justification for excluding any of the five explanatory variables. All predictors are therefore retained for the subsequent diagnostic analysis. However, these conclusions remain conditional on the adequacy of the regression assumptions.
 
 ## Model Diagnostics
 
+Although the initial multiple regression model provides a substantial improvement in goodness of fit and all explanatory variables are statistically significant, these results do not necessarily establish model adequacy.
+
+Diagnostic procedures were therefore conducted to investigate the regression assumptions, potential multicollinearity, unusual observations, and influential vehicle configurations.
+
+### Graphical Residual Diagnostics
+
+Residual diagnostic plots were examined to assess the adequacy of the conditional mean specification, the normality of the errors, and the constancy of error variance.
+
+```{r mlr-residual-diagnostics, fig.width=7, fig.height=7, fig.cap="Residual diagnostic plots for the initial multiple linear regression model."}
+old_par <- par(
+  mfrow = c(2, 2),
+  mar = c(4, 4, 3, 1)
+)
+
+plot(mlr_full, which = 1)
+plot(mlr_full, which = 2)
+plot(mlr_full, which = 3)
+
+plot.new()
+
+par(old_par)
+```
+
+The residuals-versus-fitted plot shows that most residuals are distributed around zero, with a relatively horizontal smoothing curve across the central range of fitted values. However, a downward trend remains at higher fitted values, suggesting possible departures from the assumed linear specification.
+
+The normal Q-Q plot shows relatively good agreement with the theoretical normal distribution across most quantiles, although departures are visible in the tails, particularly the upper tail.
+
+The scale-location plot exhibits some variation in residual dispersion across fitted values. Although no pronounced funnel-shaped pattern is observed, the possibility of nonconstant error variance requires further investigation.
+
+Several observations, particularly observations 243, 113, and 367, exhibit relatively large residuals and warrant further examination during influence diagnostics.
+
+### Assessment of Normality
+
+The Shapiro-Wilk test was performed to supplement the graphical assessment of residual normality.
+
+The hypotheses are:
+
+$$
+H_0:\text{The errors follow a normal distribution.}
+$$
+
+$$
+H_a:\text{The errors do not follow a normal distribution.}
+$$
+
+```{r mlr-normality-test}
+mlr_shapiro <- shapiro.test(
+  residuals(mlr_full)
+)
+
+tibble(
+  Test = "Shapiro-Wilk",
+  Statistic = unname(mlr_shapiro$statistic),
+  `p-value` = format.pval(
+    mlr_shapiro$p.value,
+    digits = 3,
+    eps = 0.001
+  )
+) %>%
+  kable(
+    digits = 4,
+    caption = "Shapiro-Wilk test of residual normality",
+    booktabs = TRUE
+  )
+```
+
+The test results are interpreted alongside the normal Q-Q plot, since formal normality tests may detect relatively small departures from normality in large datasets. The test applied to fitted residuals is treated as a supplementary diagnostic rather than definitive evidence about the underlying errors.
+
+The Shapiro-Wilk test produces a test statistic of 0.9906 and a p-value below 0.001. At the 5% significance level, the test indicates a statistically significant departure from normality.
+
+However, the test statistic is close to one, and the normal Q-Q plot indicates relatively good agreement with normality across most of the residual distribution. Given the sample size of 701 observations, the test may detect relatively small departures from normality.
+
+The observed deviations appear to be concentrated primarily in the tails. Therefore, the results motivate further investigation of unusual observations rather than an immediate transformation of the response variable.
+
+### Assessment of Constant Error Variance
+
+The Breusch-Pagan test was performed to investigate whether the error variance is constant across observations.
+
+The hypotheses are:
+
+$$
+H_0:\sigma_i^2=\sigma^2
+$$
+
+$$
+H_a:\text{Error variance is not constant.}
+$$
+
+```{r mlr-breusch-pagan}
+mlr_bp <- bptest(mlr_full)
+
+tibble(
+  Test = "Breusch-Pagan",
+  Statistic = unname(mlr_bp$statistic),
+  DF = unname(mlr_bp$parameter),
+  `p-value` = format.pval(
+    mlr_bp$p.value,
+    digits = 3,
+    eps = 0.001
+  )
+) %>%
+  kable(
+    digits = 4,
+    caption = "Breusch-Pagan test for the initial multiple regression model",
+    booktabs = TRUE
+  )
+```
+
+The Breusch-Pagan test produces a test statistic of 53.5258 with 21 degrees of freedom and a p-value below 0.001. Consequently, the null hypothesis of constant error variance is rejected at the 5% significance level, providing statistical evidence of heteroscedasticity.
+
+Although the scale-location plot does not display a pronounced funnel-shaped pattern, the formal test suggests that residual variance is associated with the explanatory variables.
+
+Heteroscedasticity does not necessarily introduce bias into the ordinary least squares coefficient estimates, provided the conditional mean is correctly specified. However, it may affect the reliability of conventional standard errors, confidence intervals, and hypothesis tests.
+
+Appropriate remedial measures will therefore be investigated during model refinement to improve the reliability of statistical inference.
+
+### Multicollinearity Diagnostics
+
+Variance inflation factors were calculated to assess the extent of multicollinearity among the explanatory variables.
+
+For a numerical explanatory variable, the variance inflation factor is defined as:
+
+$$
+VIF_j = \frac{1}{1-R_j^2},
+$$
+
+where $R_j^2$ is the coefficient of determination obtained by regressing the explanatory variable on all remaining predictors.
+
+Since the model contains categorical variables represented by multiple regression coefficients, generalized variance inflation factors (GVIF) were calculated. The dimension-adjusted measure $GVIF^{1/(2df)}$ was used to account for differences in the number of coefficients associated with each explanatory variable.
+
+The squared adjusted GVIF was also reported to facilitate comparison with conventional VIF guidelines.
+
+```{r mlr-multicollinearity}
+vif_results <- car::vif(mlr_full)
+
+vif_table <- vif_results %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Predictor") %>%
+  transmute(
+    Predictor = case_when(
+      Predictor == "engine_size" ~ "Engine size",
+      Predictor == "cylinders" ~ "Cylinders",
+      Predictor == "vehicle_class" ~ "Vehicle class",
+      Predictor == "transmission_type" ~ "Transmission type",
+      Predictor == "fuel_type" ~ "Fuel type"
+    ),
+    GVIF = GVIF,
+    DF = Df,
+    `Adjusted GVIF` = GVIF^(1 / (2 * Df)),
+    `VIF-scale measure` = GVIF^(1 / Df)
+  )
+
+kable(
+  vif_table,
+  digits = 4,
+  caption = "Multicollinearity diagnostics for the initial multiple regression model",
+  booktabs = TRUE
+)
+```
+
+The multicollinearity diagnostics reveal elevated variance inflation factors for engine size and cylinder count, with values of 7.9860 and 8.2693, respectively. These results are consistent with the strong correlation of 0.9238 identified during the exploratory analysis.
+
+Both values exceed the commonly used threshold of 5, indicating substantial multicollinearity that may reduce the precision and stability of the estimated regression coefficients. The corresponding standard error inflation factors are approximately 2.83 and 2.88, respectively.
+
+In contrast, the dimension-adjusted measures for vehicle class, transmission type, and fuel type indicate relatively low variance inflation.
+
+Despite the multicollinearity between engine size and cylinder count, both predictors were statistically significant in the conventional individual and partial F-tests. Consequently, removing either predictor solely on the basis of its VIF is not considered justified at this stage.
+
+Both variables are retained for the remaining diagnostic analysis. Alternative model specifications will subsequently be compared to assess whether a simpler model provides a satisfactory balance between explanatory power, coefficient precision, and interpretability.
+
+### Outlier, Leverage, and Influence Diagnostics
+
+Unusual observations were investigated using externally studentized residuals, leverage values, and Cook's distance.
+
+Externally studentized residuals were used to identify observations with unusually large residuals relative to their estimated variability. Observations with absolute studentized residuals greater than 3 were flagged as potential outliers.
+
+Leverage values were examined to identify observations with unusual combinations of explanatory variables. The screening threshold was defined as:
+
+$$
+h_{ii} > \frac{2p}{n},
+$$
+
+where $p$ is the number of estimated model parameters, including the intercept, and $n$ is the number of observations.
+
+Cook's distance was used to assess the overall influence of individual observations on the fitted regression model. Observations with Cook's distance greater than $4/n$ were flagged for further investigation.
+
+These thresholds were treated as diagnostic guidelines rather than automatic criteria for removing observations.
+
+```{r influence-measures}
+n <- nobs(mlr_full)
+p <- mlr_full$rank
+
+residual_threshold <- 3
+leverage_threshold <- 2 * p / n
+cook_threshold <- 4 / n
+
+influence_data <- fuel_clean %>%
+  mutate(
+    observation = row_number(),
+    fitted_value = fitted(mlr_full),
+    residual = residuals(mlr_full),
+    studentized_residual = rstudent(mlr_full),
+    leverage = hatvalues(mlr_full),
+    cooks_distance = cooks.distance(mlr_full),
+    potential_outlier =
+      abs(studentized_residual) > residual_threshold,
+    high_leverage =
+      leverage > leverage_threshold,
+    potential_influence =
+      cooks_distance > cook_threshold
+  )
+```
+
+```{r influence-summary}
+influence_summary <- tibble(
+  Diagnostic = c(
+    "Absolute studentized residual",
+    "Leverage",
+    "Cook's distance"
+  ),
+  Threshold = c(
+    residual_threshold,
+    leverage_threshold,
+    cook_threshold
+  ),
+  `Flagged observations` = c(
+    sum(influence_data$potential_outlier),
+    sum(influence_data$high_leverage),
+    sum(influence_data$potential_influence)
+  )
+) %>%
+  mutate(
+    Percentage = 100 * `Flagged observations` / n
+  )
+
+kable(
+  influence_summary,
+  digits = 4,
+  caption = "Summary of outlier, leverage, and influence diagnostics",
+  booktabs = TRUE
+)
+```
+
+The diagnostic analysis identifies four potential outliers, 55 high-leverage observations, and 35 potentially influential observations, representing approximately 0.57%, 7.85%, and 4.99% of the dataset, respectively.
+
+These results indicate that a relatively small proportion of observations exhibit unusually large residuals, while a larger proportion have uncommon combinations of explanatory variables.
+
+The identified observations are examined further to determine whether their unusual characteristics reflect legitimate vehicle configurations or potential data quality issues. Exceeding a diagnostic threshold does not, by itself, justify removing an observation.
+
+#### Studentized Residuals
+
+```{r studentized-residual-plot, fig.cap="Externally studentized residuals for the initial multiple regression model."}
+ggplot(
+  influence_data,
+  aes(x = observation, y = studentized_residual)
+) +
+  geom_point(
+    aes(color = potential_outlier),
+    alpha = 0.65,
+    size = 1.8
+  ) +
+  geom_hline(
+    yintercept = c(-3, 3),
+    color = "#B94A48",
+    linetype = "dashed"
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dotted"
+  ) +
+  scale_color_manual(
+    values = c(
+      "FALSE" = "#356A91",
+      "TRUE" = "#B94A48"
+    )
+  ) +
+  labs(
+    x = "Observation index",
+    y = "Studentized residual"
+  ) +
+  theme(legend.position = "none")
+```
+
+Most externally studentized residuals fall within the interval from -3 to 3. Four observations exceed the selected screening threshold, with three exhibiting unusually large positive residuals and one exhibiting a large negative residual.
+
+Observation 243 has the largest studentized residual, approximately 4.40, indicating that its observed fuel consumption is substantially higher than predicted by the model.
+
+These observations may represent vehicle configurations whose fuel consumption is not adequately explained by the included predictors.
+
+#### Leverage
+
+```{r leverage-plot, fig.cap="Leverage values for the initial multiple regression model."}
+ggplot(
+  influence_data,
+  aes(x = observation, y = leverage)
+) +
+  geom_point(
+    aes(color = high_leverage),
+    alpha = 0.65,
+    size = 1.8
+  ) +
+  geom_hline(
+    yintercept = leverage_threshold,
+    color = "#B94A48",
+    linetype = "dashed"
+  ) +
+  scale_color_manual(
+    values = c(
+      "FALSE" = "#356A91",
+      "TRUE" = "#B94A48"
+    )
+  ) +
+  labs(
+    x = "Observation index",
+    y = "Leverage"
+  ) +
+  theme(legend.position = "none")
+```
+
+The leverage plot identifies 55 observations exceeding the screening threshold of 0.0628. Several observations have substantially higher leverage values, indicating unusual combinations of explanatory variables.
+
+Such observations may arise from uncommon engine configurations or sparsely represented categorical levels. Given the diversity of vehicles included in the dataset, high leverage is not necessarily indicative of a data quality problem.
+
+The influence of these observations is therefore assessed in conjunction with their residual magnitudes and Cook's distance values.
+
+#### Cook's Distance
+
+```{r cooks-distance-plot, fig.cap="Cook's distance for the initial multiple regression model."}
+ggplot(
+  influence_data,
+  aes(x = observation, y = cooks_distance)
+) +
+  geom_segment(
+    aes(
+      xend = observation,
+      yend = 0,
+      color = potential_influence
+    ),
+    alpha = 0.75
+  ) +
+  geom_hline(
+    yintercept = cook_threshold,
+    color = "#B94A48",
+    linetype = "dashed"
+  ) +
+  scale_color_manual(
+    values = c(
+      "FALSE" = "#356A91",
+      "TRUE" = "#B94A48"
+    )
+  ) +
+  labs(
+    x = "Observation index",
+    y = "Cook's distance"
+  ) +
+  theme(legend.position = "none")
+```
+
+Cook's distance identifies 35 potentially influential observations. Observation 113 exhibits the largest Cook's distance of 0.0724, followed by observations 27 and 243.
+
+Although these observations exceed the selected screening threshold of 0.0057, none has a Cook's distance approaching one. Nevertheless, their potential influence on individual regression coefficients warrants further investigation.
+
+A sensitivity analysis will subsequently be conducted to assess whether the main regression results depend heavily on the most influential observations.
+
+#### Examination of Potentially Influential Observations
+
+The ten observations with the largest Cook's distance values were examined to identify vehicle configurations that may have a substantial influence on the estimated regression model.
+
+```{r most-influential-observations}
+top_influential <- influence_data %>%
+  arrange(desc(cooks_distance)) %>%
+  slice_head(n = 10)
+
+top_influential %>%
+  select(
+    ID = observation,
+    `Observed` = fuel_consumption,
+    `Fitted` = fitted_value,
+    `Stud. residual` = studentized_residual,
+    Leverage = leverage,
+    `Cook's D` = cooks_distance
+  ) %>%
+  kable(
+    digits = 4,
+    caption = "Ten observations with the largest Cook's distance values",
+    booktabs = TRUE
+  )
+```
+
+```{r influential-vehicle-characteristics}
+top_influential %>%
+  select(
+    ID = observation,
+    Make = make,
+    Model = model,
+    `Engine size` = engine_size,
+    Cylinders = cylinders,
+    `Fuel type` = fuel_type
+  ) %>%
+  kable(
+    caption = "Vehicle characteristics of the ten potentially most influential observations",
+    booktabs = TRUE
+  )
+```
+
+The examination of influential observations reveals several meaningful patterns. The Bugatti Mistral, which has an eight-litre engine and sixteen cylinders, exhibits the largest Cook's distance. Its observed fuel consumption of 25.0 L/100 km exceeds the fitted value of 20.43 L/100 km.
+
+Other high-performance vehicles, including the Ford Mustang GTD and Ford F-150 Raptor R, also exhibit substantial positive residuals. These differences may reflect technical characteristics not explicitly represented in the model, such as engine power and performance-oriented vehicle design.
+
+Conversely, several hybrid vehicles, including the Ford Maverick Hybrid and Hyundai Sonata Hybrid, exhibit negative residuals. This suggests that the model may not fully account for the fuel efficiency advantages associated with hybrid powertrain technology.
+
+The identified configurations appear plausible based on their recorded vehicle characteristics, and there is no immediate evidence that they represent erroneous observations. Consequently, all observations are retained for the primary analysis, while their influence will be investigated through sensitivity analysis.
+
+### Assessment of Independence
+
+The dataset is cross-sectional, with each observation representing a vehicle configuration from the 2025 model year. Since the observations do not follow a meaningful temporal sequence, tests for serial autocorrelation were not considered appropriate.
+
+However, multiple configurations of the same vehicle model may share technical characteristics, potentially introducing dependence between observations.
+
+```{r independence-assessment}
+model_groups <- fuel_clean %>%
+  count(make, model, name = "configurations")
+
+independence_summary <- tibble(
+  Characteristic = c(
+    "Total vehicle configurations",
+    "Distinct make-model combinations",
+    "Make-model groups with multiple configurations",
+    "Configurations in repeated make-model groups",
+    "Maximum configurations per make-model group"
+  ),
+  Value = c(
+    nrow(fuel_clean),
+    nrow(model_groups),
+    sum(model_groups$configurations > 1),
+    sum(model_groups$configurations[
+      model_groups$configurations > 1
+    ]),
+    max(model_groups$configurations)
+  )
+)
+
+kable(
+  independence_summary,
+  caption = "Assessment of repeated vehicle model configurations",
+  booktabs = TRUE,
+  align = c("l", "r")
+)
+```
+
+The dataset contains 600 distinct make-model combinations across 701 vehicle configurations. Among these, 78 make-model groups contain multiple configurations, accounting for 179 observations, or approximately 25.53% of the dataset. The maximum number of configurations within a single make-model group is four.
+
+Different configurations of the same vehicle model may share technical and design characteristics that are not fully captured by the explanatory variables. Consequently, the corresponding regression errors may not be entirely independent.
+
+Although these results do not establish the presence of correlated errors, they identify a potential limitation of the conventional regression assumptions. This consideration will be taken into account when evaluating the reliability of statistical inference.
+
 ## Model Refinement and Selection
+
+The diagnostic analysis identified several limitations of the initial multiple regression model, including heteroscedasticity, multicollinearity, departures from residual normality, and potentially influential observations.
+
+Model refinement was therefore conducted to investigate whether alternative specifications and appropriate remedial measures could improve model adequacy while maintaining interpretability.
+
+### Sensitivity Analysis
+
+A sensitivity analysis was performed to assess the extent to which the estimated regression coefficients depend on potentially influential observations.
+
+Two alternative models were fitted using the same explanatory variables as the initial multiple regression model. The first excluded the observation with the largest Cook's distance, while the second excluded the ten observations with the largest Cook's distance values.
+
+These exclusions were performed exclusively for diagnostic purposes and were not treated as permanent modifications to the analytical dataset.
+
+```{r sensitivity-models}
+most_influential_id <- top_influential$observation[1]
+
+top_ten_ids <- top_influential$observation
+
+sensitivity_data_1 <- fuel_clean %>%
+  filter(!row_number() %in% most_influential_id)
+
+sensitivity_data_2 <- fuel_clean %>%
+  filter(!row_number() %in% top_ten_ids)
+
+mlr_sensitivity_1 <- lm(
+  formula(mlr_full),
+  data = sensitivity_data_1
+)
+
+mlr_sensitivity_2 <- lm(
+  formula(mlr_full),
+  data = sensitivity_data_2
+)
+```
+
+#### Comparison of Model Fit
+
+```{r sensitivity-model-fit}
+sensitivity_models <- list(
+  "Original model" = mlr_full,
+  "Exclude most influential" = mlr_sensitivity_1,
+  "Exclude top 10" = mlr_sensitivity_2
+)
+
+sensitivity_fit <- purrr::imap_dfr(
+  sensitivity_models,
+  function(model, name) {
+    model_summary <- summary(model)
+
+    tibble(
+      Model = name,
+      Observations = nobs(model),
+      `R-squared` = model_summary$r.squared,
+      `Adjusted R-squared` =
+        model_summary$adj.r.squared,
+      `Residual SE` = model_summary$sigma
+    )
+  }
+)
+
+kable(
+  sensitivity_fit,
+  digits = 4,
+  caption = "Goodness-of-fit statistics for the sensitivity models",
+  booktabs = TRUE
+)
+```
+
+The goodness-of-fit statistics remain relatively stable across the three sensitivity models. The adjusted R-squared varies between 0.7602 and 0.7648, indicating that the overall explanatory ability of the model is not substantially affected by the exclusion of potentially influential observations.
+
+The residual standard error decreases from 1.3655 to 1.3154 L/100 km when the ten most influential observations are excluded. However, this improvement should be interpreted cautiously because the models are fitted to different subsets of the dataset.
+
+Overall, the results suggest that the explanatory performance of the initial model is not heavily dependent on a small number of influential observations.
+
+#### Comparison of Regression Coefficients
+
+```{r sensitivity-coefficients}
+sensitivity_coefficients <- tibble(
+  Parameter = names(coef(mlr_full)),
+  Original = unname(coef(mlr_full)),
+  `Exclude one` = unname(
+    coef(mlr_sensitivity_1)[Parameter]
+  ),
+  `Exclude ten` = unname(
+    coef(mlr_sensitivity_2)[Parameter]
+  )
+) %>%
+  mutate(
+    `Change (one)` = `Exclude one` - Original,
+    `Change (ten)` = `Exclude ten` - Original,
+    Parameter = case_when(
+      Parameter == "(Intercept)" ~ "Intercept",
+      Parameter == "engine_size" ~ "Engine size",
+      Parameter == "cylinders" ~ "Cylinders",
+      TRUE ~ Parameter
+    ),
+    Parameter = str_replace(
+      Parameter, "^vehicle_class", "Class: "
+    ),
+    Parameter = str_replace(
+      Parameter, "^transmission_type", "Trans.: "
+    ),
+    Parameter = str_replace(
+      Parameter, "^fuel_type", "Fuel: "
+    )
+  )
+
+kable(
+  sensitivity_coefficients,
+  digits = 4,
+  caption = "Comparison of regression coefficients across sensitivity models",
+  booktabs = TRUE,
+  longtable = TRUE
+)
+```
+
+#### Visualization of Coefficient Sensitivity
+
+```{r sensitivity-coefficient-plot, fig.height=7, fig.cap="Changes in estimated regression coefficients after excluding potentially influential observations."}
+sensitivity_coefficients %>%
+  filter(Parameter != "Intercept") %>%
+  select(
+    Parameter,
+    `Change (one)`,
+    `Change (ten)`
+  ) %>%
+  pivot_longer(
+    cols = -Parameter,
+    names_to = "Model",
+    values_to = "Change"
+  ) %>%
+  mutate(
+  Model = dplyr::recode(
+    Model,
+    "Change (one)" = "Exclude one",
+    "Change (ten)" = "Exclude ten"
+  )
+  ) %>%
+  ggplot(
+    aes(
+      x = Change,
+      y = reorder(Parameter, Change),
+      color = Model
+    )
+  ) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "grey40"
+  ) +
+  geom_point(
+    size = 2.5,
+    position = position_dodge(width = 0.5)
+  ) +
+  scale_color_manual(
+    values = c(
+      "Exclude one" = "#356A91",
+      "Exclude ten" = "#B94A48"
+    )
+  ) +
+  labs(
+    x = "Change from original coefficient estimate",
+    y = NULL,
+    color = NULL
+  ) +
+  theme(legend.position = "bottom")
+```
+
+The coefficient comparison indicates that most estimated regression coefficients remain reasonably stable across the sensitivity models. In particular, the coefficients associated with engine size and cylinder count remain positive and broadly comparable in magnitude despite the exclusion of influential observations.
+
+Greater sensitivity is observed for certain vehicle class coefficients. The coefficient associated with small pickup trucks increases from 1.4299 to 2.0658 when the ten most influential observations are excluded. This change is particularly relevant because the category contains relatively few observations, including two influential hybrid configurations.
+
+The coefficient associated with mid-size station wagons also exhibits a noticeable change. Furthermore, the full-size vehicle coefficient changes sign, although its original estimate was close to zero and was not statistically significant.
+
+These results suggest that the principal estimated associations are reasonably stable, while some coefficients associated with sparsely represented vehicle classes should be interpreted cautiously.
+
+Overall, the sensitivity analysis does not indicate that the main regression findings are dominated by a small number of influential observations. Although certain individual coefficients exhibit noticeable changes, the overall model fit and the principal estimated associations remain reasonably stable.
+
+Since the influential observations represent plausible vehicle configurations and no data quality problems have been identified, all 701 observations are retained for the subsequent analysis. This decision preserves the diversity of vehicle configurations represented in the original dataset.
+
+### Comparison of Alternative Model Specifications
+
+The multicollinearity diagnostics identified elevated variance inflation factors for engine size and cylinder count. To investigate whether a more parsimonious specification could provide comparable explanatory performance, three alternative regression models were considered.
+
+Model A includes engine size and the three categorical explanatory variables, while Model B replaces engine size with cylinder count. Model C includes both numerical predictors and corresponds to the initial multiple regression model.
+
+All three models were fitted using the same 701 observations to ensure comparability.
+
+```{r alternative-models}
+mlr_engine <- lm(
+  fuel_consumption ~ engine_size +
+    vehicle_class + transmission_type + fuel_type,
+  data = fuel_clean
+)
+
+mlr_cylinders <- lm(
+  fuel_consumption ~ cylinders +
+    vehicle_class + transmission_type + fuel_type,
+  data = fuel_clean
+)
+
+candidate_models <- list(
+  "Model A: Engine size" = mlr_engine,
+  "Model B: Cylinders" = mlr_cylinders,
+  "Model C: Both predictors" = mlr_full
+)
+```
+
+#### Comparison of Goodness of Fit and Information Criteria
+
+The candidate models were compared using the coefficient of determination, adjusted coefficient of determination, residual standard error, Akaike information criterion (AIC), and Bayesian information criterion (BIC).
+
+```{r alternative-model-comparison}
+candidate_comparison <- purrr::imap_dfr(
+  candidate_models,
+  function(model, name) {
+
+    model_summary <- summary(model)
+
+    tibble(
+      Model = name,
+      Parameters = model$rank,
+      `R-squared` = model_summary$r.squared,
+      `Adjusted R-squared` =
+        model_summary$adj.r.squared,
+      `Residual SE` = model_summary$sigma,
+      AIC = AIC(model),
+      BIC = BIC(model)
+    )
+  }
+)
+
+kable(
+  candidate_comparison,
+  digits = 4,
+  caption = "Comparison of alternative regression model specifications",
+  booktabs = TRUE
+)
+```
+
+Model C provides the best goodness of fit among the three candidate specifications, achieving the highest adjusted R-squared of 0.7645 and the lowest residual standard error of 1.3655 L/100 km.
+
+Although Model C includes one additional regression parameter, it also produces the lowest AIC and BIC values. Both information criteria therefore favor retaining engine size and cylinder count despite the additional model complexity.
+
+These results suggest that the two numerical predictors provide complementary explanatory information that is not fully captured when either variable is considered separately.
+
+#### Comparison of Multicollinearity
+
+Variance inflation factors were recalculated for each candidate model to assess whether excluding either numerical predictor substantially reduces multicollinearity.
+
+```{r alternative-model-vif}
+candidate_vif <- purrr::imap_dfr(
+  candidate_models,
+  function(model, name) {
+
+    vif_values <- car::vif(model)
+
+    as.data.frame(vif_values) %>%
+      tibble::rownames_to_column("Predictor") %>%
+      transmute(
+        Model = name,
+        Predictor = Predictor,
+        `VIF-scale measure` = GVIF^(1 / Df)
+      )
+  }
+) %>%
+  mutate(
+    Predictor = case_when(
+      Predictor == "engine_size" ~ "Engine size",
+      Predictor == "cylinders" ~ "Cylinders",
+      Predictor == "vehicle_class" ~ "Vehicle class",
+      Predictor == "transmission_type" ~
+        "Transmission type",
+      Predictor == "fuel_type" ~ "Fuel type",
+      TRUE ~ Predictor
+    )
+  )
+
+candidate_vif_table <- candidate_vif %>%
+  pivot_wider(
+    names_from = Model,
+    values_from = `VIF-scale measure`
+  )
+
+kable(
+  candidate_vif_table,
+  digits = 4,
+  caption = "Comparison of variance inflation across candidate models",
+  booktabs = TRUE
+)
+```
+
+```{r alternative-model-vif-plot, fig.height=5, fig.cap="Comparison of variance inflation across alternative regression specifications."}
+ggplot(
+  candidate_vif,
+  aes(
+    x = `VIF-scale measure`,
+    y = Predictor,
+    fill = Model
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7
+  ) +
+  geom_vline(
+    xintercept = 5,
+    linetype = "dashed",
+    color = "#B94A48"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Model A: Engine size" = "#356A91",
+      "Model B: Cylinders" = "#729B83",
+      "Model C: Both predictors" = "#D99B48"
+    )
+  ) +
+  labs(
+    x = "VIF-scale measure",
+    y = NULL,
+    fill = NULL
+  ) +
+  theme(legend.position = "bottom")
+```
+
+The comparison of variance inflation factors confirms that the elevated multicollinearity in Model C primarily arises from the relationship between engine size and cylinder count.
+
+When cylinder count is excluded, the VIF for engine size decreases from 7.9860 to 1.5216. Similarly, excluding engine size reduces the VIF for cylinder count from 8.2693 to 1.5755.
+
+Although the reduced specifications substantially improve the multicollinearity diagnostics, they also exhibit weaker explanatory performance. Model selection therefore involves a trade-off between reducing variance inflation and preserving relevant explanatory information.
+
+#### Nested Model Comparisons
+
+Partial F-tests were conducted to assess whether the inclusion of the omitted numerical predictor significantly improves each reduced model.
+
+```{r alternative-model-partial-f}
+compare_engine <- anova(
+  mlr_engine,
+  mlr_full
+)
+
+compare_cylinders <- anova(
+  mlr_cylinders,
+  mlr_full
+)
+
+alternative_f_tests <- tibble(
+  Comparison = c(
+    "Model A versus Model C",
+    "Model B versus Model C"
+  ),
+  `Added predictor` = c(
+    "Cylinders",
+    "Engine size"
+  ),
+  DF = c(
+    compare_engine$Df[2],
+    compare_cylinders$Df[2]
+  ),
+  `Extra SS` = c(
+    compare_engine$`Sum of Sq`[2],
+    compare_cylinders$`Sum of Sq`[2]
+  ),
+  F = c(
+    compare_engine$F[2],
+    compare_cylinders$F[2]
+  ),
+  `p-value` = format.pval(
+    c(
+      compare_engine$`Pr(>F)`[2],
+      compare_cylinders$`Pr(>F)`[2]
+    ),
+    digits = 3,
+    eps = 0.001
+  )
+)
+
+kable(
+  alternative_f_tests,
+  digits = 4,
+  caption = "Partial F-tests comparing alternative regression specifications",
+  booktabs = TRUE
+)
+```
+
+The partial F-tests are interpreted as conventional model comparisons. Since heteroscedasticity was identified in the initial model, the reliability of these inferential results will be reassessed using appropriate remedial procedures.
+
+The partial F-tests provide further evidence supporting Model C. Adding cylinder count to Model A produces an F-statistic of 44.1239, while adding engine size to Model B produces an F-statistic of 27.8826. Both tests yield p-values below 0.001.
+
+These findings indicate that each numerical predictor contributes additional explanatory information after accounting for the other predictors.
+
+However, because heteroscedasticity was identified in the initial model, these conventional inferential results will be reassessed using standard errors and hypothesis tests that account for nonconstant error variance.
+
+### Preliminary model selection
+
+Considering the goodness-of-fit statistics, information criteria, partial F-tests, and sensitivity analysis, Model C is retained as the preferred specification among the three candidate models.
+
+Although engine size and cylinder count exhibit substantial multicollinearity, both variables contribute to the explanatory performance of the model, and their estimated coefficients remain reasonably stable across the sensitivity analyses.
+
+Consequently, removing either predictor solely to reduce multicollinearity is not considered justified. Nevertheless, the elevated variance inflation factors should be acknowledged when interpreting their individual regression coefficients.
+
+### Investigation of Nonlinear Relationships
+
+The residual diagnostics suggest possible departures from the assumed linear relationship between fuel consumption and the explanatory variables.
+
+To investigate whether a more flexible functional form improves model adequacy, second-order polynomial terms were considered for engine size and cylinder count.
+
+Both numerical predictors were centered before constructing their squared terms to reduce nonessential multicollinearity between the linear and quadratic terms.
+
+```{r centered-predictors}
+fuel_clean <- fuel_clean %>%
+  mutate(
+    engine_centered =
+      engine_size - mean(engine_size),
+    cylinders_centered =
+      cylinders - mean(cylinders)
+  )
+```
+
+#### Polynomial Model Specifications
+
+Four regression specifications were considered: the original linear specification, a model containing a quadratic engine size term, a model containing a quadratic cylinder count term, and a model containing both quadratic terms.
+
+```{r polynomial-models}
+mlr_centered <- lm(
+  fuel_consumption ~ engine_centered +
+    cylinders_centered + vehicle_class +
+    transmission_type + fuel_type,
+  data = fuel_clean
+)
+
+mlr_quad_engine <- update(
+  mlr_centered,
+  . ~ . + I(engine_centered^2)
+)
+
+mlr_quad_cylinders <- update(
+  mlr_centered,
+  . ~ . + I(cylinders_centered^2)
+)
+
+mlr_quad_both <- update(
+  mlr_centered,
+  . ~ . + I(engine_centered^2) +
+    I(cylinders_centered^2)
+)
+
+polynomial_models <- list(
+  "Model C: Linear" = mlr_centered,
+  "Model D: Quadratic engine" = mlr_quad_engine,
+  "Model E: Quadratic cylinders" =
+    mlr_quad_cylinders,
+  "Model F: Both quadratic terms" =
+    mlr_quad_both
+)
+```
+
+The centered linear model is mathematically equivalent to the original multiple regression model in terms of fitted values, residuals, and goodness-of-fit statistics.
+
+#### Comparison of Polynomial Models
+
+```{r polynomial-model-comparison}
+polynomial_comparison <- purrr::imap_dfr(
+  polynomial_models,
+  function(model, name) {
+
+    model_summary <- summary(model)
+
+    tibble(
+      Model = name,
+      Parameters = model$rank,
+      `R-squared` = model_summary$r.squared,
+      `Adjusted R-squared` =
+        model_summary$adj.r.squared,
+      `Residual SE` = model_summary$sigma,
+      AIC = AIC(model),
+      BIC = BIC(model)
+    )
+  }
+)
+
+kable(
+  polynomial_comparison,
+  digits = 4,
+  caption = "Comparison of linear and polynomial regression specifications",
+  booktabs = TRUE
+)
+```
+
+#### Statistical Assessment of Quadratic Terms
+
+Partial F-tests were conducted to assess whether the inclusion of quadratic terms improves the regression specification.
+
+```{r polynomial-partial-f}
+polynomial_tests <- list(
+  "C versus D" = anova(
+    mlr_centered, mlr_quad_engine
+  ),
+  "C versus E" = anova(
+    mlr_centered, mlr_quad_cylinders
+  ),
+  "C versus F" = anova(
+    mlr_centered, mlr_quad_both
+  ),
+  "D versus F" = anova(
+    mlr_quad_engine, mlr_quad_both
+  ),
+  "E versus F" = anova(
+    mlr_quad_cylinders, mlr_quad_both
+  )
+)
+
+polynomial_f_table <- purrr::imap_dfr(
+  polynomial_tests,
+  function(result, name) {
+    tibble(
+      Comparison = name,
+      DF = result$Df[2],
+      `Extra SS` = result$`Sum of Sq`[2],
+      F = result$F[2],
+      `p-value` = format.pval(
+        result$`Pr(>F)`[2],
+        digits = 3,
+        eps = 0.001
+      )
+    )
+  }
+)
+
+kable(
+  polynomial_f_table,
+  digits = 4,
+  caption = "Partial F-tests for the inclusion of quadratic terms",
+  booktabs = TRUE
+)
+```
+
+These tests provide preliminary evidence regarding the contribution of nonlinear terms. Their results are interpreted cautiously because heteroscedasticity was detected in the original regression model.
+
+#### Comparison of Residual Patterns
+
+Residuals-versus-fitted plots were compared across the four specifications to investigate whether polynomial terms reduce systematic residual patterns.
+
+```{r polynomial-residual-comparison, fig.width=7, fig.height=7, fig.cap="Residuals-versus-fitted plots for the linear and polynomial regression specifications."}
+old_par <- par(
+  mfrow = c(2, 2),
+  mar = c(4, 4, 3, 1)
+)
+
+plot(
+  mlr_centered,
+  which = 1,
+  main = "Model C: Linear"
+)
+
+plot(
+  mlr_quad_engine,
+  which = 1,
+  main = "Model D: Quadratic engine"
+)
+
+plot(
+  mlr_quad_cylinders,
+  which = 1,
+  main = "Model E: Quadratic cylinders"
+)
+
+plot(
+  mlr_quad_both,
+  which = 1,
+  main = "Model F: Both quadratic terms"
+)
+
+par(old_par)
+```
+
+#### Estimated Quadratic Coefficients
+
+```{r quadratic-coefficients}
+quadratic_coefficients <- purrr::imap_dfr(
+  polynomial_models[-1],
+  function(model, name) {
+
+    broom::tidy(model, conf.int = TRUE) %>%
+      filter(str_detect(term, fixed("^2"))) %>%
+      transmute(
+        Model = name,
+        Term = if_else(
+          str_detect(term, "engine"),
+          "Engine size squared",
+          "Cylinders squared"
+        ),
+        Estimate = estimate,
+        SE = std.error,
+        t = statistic,
+        `p-value` = format.pval(
+          p.value,
+          digits = 3,
+          eps = 0.001
+        ),
+        `Lower CI` = conf.low,
+        `Upper CI` = conf.high
+      )
+  }
+)
+
+kable(
+  quadratic_coefficients,
+  digits = 4,
+  caption = "Estimated coefficients of the quadratic regression terms",
+  booktabs = TRUE
+)
+```
+
+The inclusion of a quadratic term for either engine size or cylinder count individually produces only a marginal improvement in model fit. The corresponding partial F-tests yield p-values of 0.154 and 0.128, respectively, providing insufficient evidence that either quadratic term improves the linear specification when introduced separately.
+
+However, Model F, which includes both quadratic terms, achieves the highest adjusted coefficient of determination (0.7698), the lowest residual standard error (1.3501 L/100 km), and the lowest AIC and BIC values among the four candidate models.
+
+The partial F-test comparing Models C and F produces an F-statistic of 8.8145 with a p-value below 0.001, suggesting that the two quadratic terms jointly improve model fit under the conventional regression assumptions. The contrasting results obtained when the quadratic terms are introduced separately and jointly may be related to the strong association between engine size and cylinder count.
+
+Despite these improvements, the practical gain in explanatory power remains modest. The coefficient of determination increases from 0.7715 to 0.7773, corresponding to an additional 0.58 percentage points of explained variability.
+
+Furthermore, the residuals-versus-fitted plots exhibit broadly similar patterns across the four models. Although the polynomial specifications provide a better numerical fit, they do not substantially eliminate the residual patterns observed in the original linear model.
+
+Consequently, Model F is retained as a candidate rather than immediately selected as the final model. Further investigation of multicollinearity, sensitivity to influential observations, and the validity of statistical inference is required to determine whether the additional complexity is justified.
+
+### Assessment of the Polynomial Model
+
+Although the polynomial specification improves several goodness-of-fit criteria, its additional complexity requires further investigation. In particular, the strong relationship between engine size and cylinder count may affect the stability and precision of the estimated polynomial coefficients.
+
+#### Multicollinearity Assessment
+
+Variance inflation factors were calculated for the polynomial model to assess whether the inclusion of quadratic terms introduces additional multicollinearity.
+
+```{r polynomial-vif}
+polynomial_vif <- as.data.frame(
+  car::vif(mlr_quad_both)
+) %>%
+  tibble::rownames_to_column("Predictor") %>%
+  transmute(
+    Predictor = case_when(
+      Predictor == "engine_centered" ~ "Engine size",
+      Predictor == "cylinders_centered" ~ "Cylinders",
+      Predictor == "I(engine_centered^2)" ~
+        "Engine size squared",
+      Predictor == "I(cylinders_centered^2)" ~
+        "Cylinders squared",
+      Predictor == "vehicle_class" ~ "Vehicle class",
+      Predictor == "transmission_type" ~
+        "Transmission type",
+      Predictor == "fuel_type" ~ "Fuel type",
+      TRUE ~ Predictor
+    ),
+    GVIF = GVIF,
+    DF = Df,
+    `Adjusted GVIF` = GVIF^(1 / (2 * Df)),
+    `VIF-scale measure` = GVIF^(1 / Df)
+  )
+
+kable(
+  polynomial_vif,
+  digits = 4,
+  caption = "Multicollinearity diagnostics for the polynomial regression model",
+  booktabs = TRUE
+)
+```
+
+The inclusion of quadratic terms increases the degree of multicollinearity among the numerical predictors. The variance inflation factors for engine size and cylinder count increase to 13.8608 and 13.3749, respectively, exceeding the commonly used threshold of 10.
+
+Despite centering the numerical predictors, substantial multicollinearity remains. This is consistent with the strong relationship between engine size and cylinder count and the additional dependencies introduced by their polynomial terms.
+
+In contrast, the variance inflation measures for the categorical predictors remain relatively low. The multicollinearity concerns are therefore primarily associated with the numerical component of the polynomial specification.
+
+Although multicollinearity does not necessarily introduce bias into ordinary least squares estimates, it can reduce coefficient precision and complicate the interpretation of individual regression parameters.
+
+#### Sensitivity Analysis of Quadratic Terms
+
+A sensitivity analysis was conducted to determine whether the improvement associated with the quadratic terms depends disproportionately on potentially influential observations.
+
+The linear and polynomial specifications were fitted to three subsets: the complete dataset, the dataset excluding the most influential observation identified in the initial linear model, and the dataset excluding the ten most influential observations identified in that model.
+
+The original centering constants were preserved across all scenarios to ensure comparability of the regression coefficients.
+
+```{r polynomial-sensitivity-models}
+polynomial_datasets <- list(
+  "Complete dataset" = fuel_clean,
+
+  "Exclude one" = fuel_clean %>%
+    filter(!row_number() %in% most_influential_id),
+
+  "Exclude ten" = fuel_clean %>%
+    filter(!row_number() %in% top_ten_ids)
+)
+
+polynomial_sensitivity <- purrr::map(
+  polynomial_datasets,
+  function(dataset) {
+    list(
+      linear = lm(
+        formula(mlr_centered),
+        data = dataset
+      ),
+      polynomial = lm(
+        formula(mlr_quad_both),
+        data = dataset
+      )
+    )
+  }
+)
+```
+
+#### Stability of Polynomial Model Improvement
+
+```{r polynomial-sensitivity-comparison}
+polynomial_sensitivity_table <- purrr::imap_dfr(
+  polynomial_sensitivity,
+  function(models, name) {
+
+    linear_summary <- summary(models$linear)
+    poly_summary <- summary(models$polynomial)
+
+    comparison <- anova(
+      models$linear,
+      models$polynomial
+    )
+
+    tibble(
+      Scenario = name,
+      N = nobs(models$linear),
+
+      `Linear adj. R2` =
+        linear_summary$adj.r.squared,
+
+      `Polynomial adj. R2` =
+        poly_summary$adj.r.squared,
+
+      `Delta AIC` =
+        AIC(models$polynomial) -
+        AIC(models$linear),
+
+      `Delta BIC` =
+        BIC(models$polynomial) -
+        BIC(models$linear),
+
+      F = comparison$F[2],
+
+      `p-value` = format.pval(
+        comparison$`Pr(>F)`[2],
+        digits = 3,
+        eps = 0.001
+      )
+    )
+  }
+)
+
+kable(
+  polynomial_sensitivity_table,
+  digits = 4,
+  caption = "Sensitivity of polynomial model improvement to influential observations",
+  booktabs = TRUE
+)
+```
+
+Negative differences in AIC and BIC favour the polynomial specification, while positive differences favour the simpler linear specification.
+
+The sensitivity analysis indicates that the improvement associated with the polynomial specification is not entirely dependent on the potentially influential observations identified in the initial linear model.
+
+Across all three observation subsets, the polynomial model achieves a higher adjusted R-squared and a lower AIC than the corresponding linear specification. Furthermore, the conventional partial F-tests remain statistically significant in all scenarios.
+
+However, excluding the most influential observation reduces the improvement in model fit. In this scenario, BIC marginally favours the linear specification, although the difference of 0.4594 provides little evidence for a clear preference between the two models.
+
+Overall, these results suggest that the additional explanatory contribution of the quadratic terms persists after excluding potentially influential observations, but the strength of the evidence varies across the sensitivity scenarios.
+
+#### Stability of Estimated Quadratic Coefficients
+
+```{r polynomial-sensitivity-coefficients}
+polynomial_sensitivity_coef <- purrr::imap_dfr(
+  polynomial_sensitivity,
+  function(models, name) {
+
+    broom::tidy(
+      models$polynomial,
+      conf.int = TRUE
+    ) %>%
+      filter(
+        term %in% c(
+          "I(engine_centered^2)",
+          "I(cylinders_centered^2)"
+        )
+      ) %>%
+      transmute(
+        Scenario = name,
+        Term = if_else(
+          str_detect(term, "engine"),
+          "Engine size squared",
+          "Cylinders squared"
+        ),
+        Estimate = estimate,
+        SE = std.error,
+        `Lower CI` = conf.low,
+        `Upper CI` = conf.high
+      )
+  }
+)
+
+kable(
+  polynomial_sensitivity_coef,
+  digits = 4,
+  caption = "Sensitivity of estimated quadratic coefficients",
+  booktabs = TRUE
+)
+```
+
+```{r polynomial-sensitivity-plot, fig.height=4.5, fig.cap="Sensitivity of quadratic coefficient estimates across alternative observation subsets."}
+ggplot(
+  polynomial_sensitivity_coef,
+  aes(
+    x = Estimate,
+    y = Scenario
+  )
+) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "grey40"
+  ) +
+  geom_segment(
+    aes(
+      x = `Lower CI`,
+      xend = `Upper CI`,
+      yend = Scenario
+    ),
+    color = "#356A91",
+    linewidth = 0.8
+  ) +
+  geom_point(
+    color = "#356A91",
+    size = 3
+  ) +
+  facet_wrap(
+    ~ Term,
+    scales = "free_x"
+  ) +
+  labs(
+    x = "Coefficient estimate and 95% confidence interval",
+    y = NULL
+  )
+```
+
+The estimated quadratic coefficients retain their respective signs across all three sensitivity scenarios. The coefficient associated with squared engine size remains negative, while the coefficient associated with squared cylinder count remains positive.
+
+The quadratic engine size coefficient exhibits relatively limited variation across the observation subsets. In contrast, the quadratic cylinder count coefficient decreases from 0.0603 to 0.0367 when the most influential observation is excluded, representing a reduction of approximately 39.1%.
+
+This finding suggests that the estimated curvature associated with cylinder count is sensitive to the extreme engine configuration represented by the Bugatti Mistral. Nevertheless, the coefficient remains positive, and its conventional 95% confidence interval continues to exclude zero.
+
+The results therefore provide some support for the stability of the nonlinear specification, while also highlighting uncertainty regarding the magnitude of the estimated quadratic effects.
+
+The assessment reveals a trade-off between explanatory performance and model complexity. Although the polynomial specification consistently improves several goodness-of-fit measures, it introduces greater multicollinearity and additional uncertainty regarding the magnitude of the nonlinear associations.
+
+Furthermore, the improvement in explained variability remains modest, and the residual plots do not demonstrate a substantial improvement in model adequacy.
+
+Both the linear and polynomial specifications are therefore retained for further assessment. The final model selection will consider whether the additional explanatory contribution of the quadratic terms remains statistically supported after accounting for heteroscedasticity and potential dependence among related vehicle configurations.
+
+## Remedial Measures and Final Model Selection
+
+The diagnostic analysis identified heteroscedasticity, elevated multicollinearity, and potential dependence among related vehicle configurations. Before selecting the final regression specification, these issues are investigated further to improve the reliability of statistical inference.
+
+### Reassessment of Heteroscedasticity
+
+The Breusch-Pagan test was applied to both candidate regression models to determine whether the inclusion of quadratic terms reduces the evidence of nonconstant error variance.
+
+```{r candidate-heteroscedasticity}
+candidate_models <- list(
+  "Model C: Linear" = mlr_centered,
+  "Model F: Polynomial" = mlr_quad_both
+)
+
+heteroscedasticity_comparison <- purrr::imap_dfr(
+  candidate_models,
+  function(model, name) {
+
+    test <- lmtest::bptest(model)
+
+    tibble(
+      Model = name,
+      Statistic = unname(test$statistic),
+      DF = unname(test$parameter),
+      `p-value` = format.pval(
+        test$p.value,
+        digits = 3,
+        eps = 0.001
+      ),
+      Decision = if_else(
+        test$p.value < 0.05,
+        "Reject H0",
+        "Fail to reject H0"
+      )
+    )
+  }
+)
+
+kable(
+  heteroscedasticity_comparison,
+  digits = 4,
+  caption = "Breusch-Pagan tests for the candidate regression models",
+  booktabs = TRUE
+)
+```
+
+```{r candidate-scale-location, fig.width=7, fig.height=4, fig.cap="Scale-location plots for the candidate regression models."}
+old_par <- par(
+  mfrow = c(1, 2),
+  mar = c(4, 4, 3, 1)
+)
+
+plot(
+  mlr_centered,
+  which = 3,
+  main = "Model C"
+)
+
+plot(
+  mlr_quad_both,
+  which = 3,
+  main = "Model F"
+)
+
+par(old_par)
+```
+
+The Breusch–Pagan tests reject the null hypothesis of constant error variance for both the linear and polynomial regression specifications. Model C produces a test statistic of 53.5258 with a p-value below 0.001, while Model F produces a test statistic of 44.6218 with a p-value of 0.00442.
+
+These results indicate that the inclusion of quadratic terms does not resolve the heteroscedasticity identified in the initial regression model.
+
+The scale-location plots provide further evidence of nonconstant residual variability. Although neither model exhibits a pronounced funnel-shaped pattern, the smoothing lines are not entirely horizontal, and the polynomial specification displays a downward trend at higher fitted values.
+
+Consequently, conventional ordinary least squares standard errors, confidence intervals, and hypothesis tests may not provide reliable statistical inference. Heteroscedasticity-consistent standard errors are therefore considered to improve the reliability of inference while preserving the original interpretation of the regression coefficients.
+
+### Heteroscedasticity-Robust Statistical Inference
+
+Given the evidence of heteroscedasticity in both candidate models, heteroscedasticity-consistent covariance matrices were estimated using the HC3 estimator.
+
+This approach preserves the ordinary least squares coefficient estimates while adjusting their estimated variances to account for nonconstant error variance. The HC3 estimator also incorporates a leverage adjustment, which is relevant given the potentially influential observations identified earlier.
+
+#### Comparison of Conventional and Robust Standard Errors
+
+```{r hc3-covariance}
+vcov_c_hc3 <- sandwich::vcovHC(
+  mlr_centered,
+  type = "HC3"
+)
+
+vcov_f_hc3 <- sandwich::vcovHC(
+  mlr_quad_both,
+  type = "HC3"
+)
+```
+
+```{r hc3-comparison}
+hc3_comparison <- purrr::imap_dfr(
+  candidate_models,
+  function(model, name) {
+
+    conventional <- summary(model)$coefficients
+
+    robust <- lmtest::coeftest(
+      model,
+      vcov. = sandwich::vcovHC(
+        model,
+        type = "HC3"
+      )
+    )
+
+    tibble(
+      Model = name,
+      Term = rownames(conventional),
+      Estimate = conventional[, 1],
+      `OLS SE` = conventional[, 2],
+      `HC3 SE` = robust[, 2],
+      `SE change (%)` =
+        100 * (robust[, 2] /
+                 conventional[, 2] - 1),
+      `OLS p-value` = conventional[, 4],
+      `HC3 p-value` = robust[, 4]
+    )
+  }
+)
+
+hc3_numerical <- hc3_comparison %>%
+  filter(
+    Term %in% c(
+      "engine_centered",
+      "cylinders_centered",
+      "I(engine_centered^2)",
+      "I(cylinders_centered^2)"
+    )
+  ) %>%
+  mutate(
+    Term = dplyr::recode(
+      Term,
+      "engine_centered" = "Engine size",
+      "cylinders_centered" = "Cylinders",
+      "I(engine_centered^2)" =
+        "Engine size squared",
+      "I(cylinders_centered^2)" =
+        "Cylinders squared"
+    ),
+    `OLS p-value` = format.pval(
+      `OLS p-value`,
+      digits = 3,
+      eps = 0.001
+    ),
+    `HC3 p-value` = format.pval(
+      `HC3 p-value`,
+      digits = 3,
+      eps = 0.001
+    )
+  )
+
+kable(
+  hc3_numerical,
+  digits = 4,
+  caption = paste(
+    "Comparison of conventional and HC3",
+    "standard errors for numerical predictors"
+  ),
+  booktabs = TRUE
+)
+```
+
+The comparison between conventional and HC3 standard errors reveals that accounting for heteroscedasticity increases the estimated uncertainty associated with all numerical regression coefficients.
+
+For the linear specification, the standard errors associated with engine size and cylinder count increase by approximately 27.56% and 39.37%, respectively. Nevertheless, both predictors remain statistically significant, with robust p-values below 0.001.
+
+The most substantial difference is observed for the quadratic cylinder count coefficient in Model F, whose standard error increases by approximately 90.46%. Its p-value increases from below 0.001 to 0.03878, indicating considerably weaker evidence for the corresponding nonlinear association.
+
+Although all numerical coefficients remain statistically significant at the 5% level, the results demonstrate that conventional OLS inference understates their estimated uncertainty relative to HC3 inference. This finding reinforces the importance of accounting for heteroscedasticity when interpreting the regression results.
+
+#### Comparison of Confidence Intervals
+
+```{r hc3-confidence-intervals}
+hc3_intervals <- purrr::imap_dfr(
+  candidate_models,
+  function(model, name) {
+
+    robust_se <- sqrt(
+      diag(
+        sandwich::vcovHC(
+          model,
+          type = "HC3"
+        )
+      )
+    )
+
+    critical_value <- qt(
+      0.975,
+      df = df.residual(model)
+    )
+
+    conventional_ci <- confint(model)
+
+    tibble(
+      Model = name,
+      Term = names(coef(model)),
+      Estimate = unname(coef(model)),
+      `OLS lower` = conventional_ci[, 1],
+      `OLS upper` = conventional_ci[, 2],
+      `HC3 lower` =
+        coef(model) - critical_value * robust_se,
+      `HC3 upper` =
+        coef(model) + critical_value * robust_se
+    )
+  }
+)
+
+hc3_numerical_intervals <- hc3_intervals %>%
+  filter(
+    Term %in% c(
+      "engine_centered",
+      "cylinders_centered",
+      "I(engine_centered^2)",
+      "I(cylinders_centered^2)"
+    )
+  ) %>%
+  mutate(
+    Term = dplyr::recode(
+      Term,
+      "engine_centered" = "Engine size",
+      "cylinders_centered" = "Cylinders",
+      "I(engine_centered^2)" =
+        "Engine size squared",
+      "I(cylinders_centered^2)" =
+        "Cylinders squared"
+    )
+  )
+
+kable(
+  hc3_numerical_intervals,
+  digits = 4,
+  caption = paste(
+    "Conventional and HC3-based 95%",
+    "confidence intervals for numerical predictors"
+  ),
+  booktabs = TRUE
+)
+```
+
+The HC3-based confidence intervals are wider than their conventional counterparts for all numerical coefficients, reflecting the greater estimated uncertainty after accounting for heteroscedasticity.
+
+For Model C, the robust confidence intervals for engine size and cylinder count remain clearly separated from zero, providing continued evidence of their positive adjusted associations with fuel consumption.
+
+For Model F, both quadratic coefficients also retain confidence intervals that exclude zero. However, the robust confidence interval for the quadratic cylinder count coefficient extends from 0.0031 to 0.1175, with its lower bound approaching zero.
+
+Taken together with the previous sensitivity analysis, this finding suggests that the magnitude of the nonlinear association involving cylinder count should be interpreted cautiously. Nevertheless, the HC3 results alone do not provide sufficient justification for rejecting the polynomial specification.
+
+### Cluster-Robust Statistical Inference
+
+The dataset contains multiple configurations of certain vehicle models. These configurations may share unobserved engineering characteristics, potentially resulting in correlated regression errors within make-model groups.
+
+To account for this possibility, cluster-robust covariance matrices were estimated using make-model combinations as clusters. This approach allows for heteroscedasticity and within-cluster error dependence while assuming independence between clusters.
+
+#### Construction of Vehicle Model Clusters
+
+```{r vehicle-model-clusters}
+vehicle_clusters <- interaction(
+  fuel_clean$make,
+  fuel_clean$model,
+  drop = TRUE
+)
+
+number_clusters <- nlevels(vehicle_clusters)
+
+stopifnot(
+  length(vehicle_clusters) == nobs(mlr_centered),
+  length(vehicle_clusters) == nobs(mlr_quad_both),
+  !anyNA(vehicle_clusters),
+  identical(
+    rownames(model.frame(mlr_centered)),
+    rownames(model.frame(mlr_quad_both))
+  )
+)
+```
+
+A total of `r number_clusters` distinct make-model clusters were identified.
+
+#### Estimation of Cluster-Robust Covariance Matrices
+
+```{r cluster-robust-covariance}
+vcov_c_cluster <- sandwich::vcovCL(
+  mlr_centered,
+  cluster = vehicle_clusters,
+  type = "HC1",
+  cadjust = TRUE
+)
+
+vcov_f_cluster <- sandwich::vcovCL(
+  mlr_quad_both,
+  cluster = vehicle_clusters,
+  type = "HC1",
+  cadjust = TRUE
+)
+
+cluster_covariances <- list(
+  "Model C: Linear" = vcov_c_cluster,
+  "Model F: Polynomial" = vcov_f_cluster
+)
+```
+
+The cluster-robust covariance estimator incorporates a finite-sample adjustment. Hypothesis tests and confidence intervals use a t-distribution with the number of clusters minus one degrees of freedom.
+
+#### Comparison of Standard Errors and Hypothesis Tests
+
+```{r cluster-robust-comparison}
+cluster_comparison <- purrr::imap_dfr(
+  candidate_models,
+  function(model, name) {
+
+    conventional <- summary(model)$coefficients
+
+    hc3 <- lmtest::coeftest(
+      model,
+      vcov. = sandwich::vcovHC(
+        model,
+        type = "HC3"
+      )
+    )
+
+    clustered <- lmtest::coeftest(
+      model,
+      vcov. = cluster_covariances[[name]],
+      df = number_clusters - 1
+    )
+
+    tibble(
+      Model = name,
+      Term = rownames(conventional),
+      Estimate = conventional[, 1],
+      `OLS SE` = conventional[, 2],
+      `HC3 SE` = hc3[, 2],
+      `Cluster SE` = clustered[, 2],
+      `HC3 p-value` = hc3[, 4],
+      `Cluster p-value` = clustered[, 4]
+    )
+  }
+)
+
+numerical_terms <- c(
+  "engine_centered",
+  "cylinders_centered",
+  "I(engine_centered^2)",
+  "I(cylinders_centered^2)"
+)
+
+numerical_labels <- c(
+  "engine_centered" = "Engine size",
+  "cylinders_centered" = "Cylinders",
+  "I(engine_centered^2)" = "Engine size squared",
+  "I(cylinders_centered^2)" = "Cylinders squared"
+)
+
+cluster_numerical <- cluster_comparison %>%
+  filter(Term %in% numerical_terms) %>%
+  mutate(
+    Term = unname(numerical_labels[Term]),
+    across(
+      c(`HC3 p-value`, `Cluster p-value`),
+      ~ format.pval(
+        .x,
+        digits = 3,
+        eps = 0.001
+      )
+    )
+  )
+
+kable(
+  cluster_numerical,
+  digits = 4,
+  caption = paste(
+    "Comparison of conventional, HC3,",
+    "and cluster-robust inference"
+  ),
+  booktabs = TRUE
+)
+```
+
+The cluster-robust standard errors are larger than the conventional OLS standard errors for all numerical coefficients, further demonstrating the importance of using an appropriate covariance estimator.
+
+For most coefficients, the cluster-robust standard errors are similar to those obtained using the HC3 estimator. The largest relative difference concerns the quadratic cylinder count coefficient, whose standard error decreases from 0.0291 under HC3 inference to 0.0225 under cluster-robust inference.
+
+Despite these differences, all numerical coefficients remain statistically significant at the 5% level under both robust inference approaches. In particular, the quadratic engine size and cylinder count coefficients remain statistically significant, with cluster-robust p-values of 0.00162 and 0.00761, respectively.
+
+The consistency of these conclusions across covariance estimators provides additional support for the statistical relevance of the numerical predictors and the potential inclusion of nonlinear terms.
+
+#### Cluster-Robust Confidence Intervals
+
+```{r cluster-robust-intervals}
+cluster_critical <- qt(
+  0.975,
+  df = number_clusters - 1
+)
+
+cluster_intervals <- cluster_comparison %>%
+  filter(Term %in% numerical_terms) %>%
+  transmute(
+    Model,
+    Term = unname(numerical_labels[Term]),
+    Estimate,
+    `Cluster SE`,
+    `Lower 95% CI` =
+      Estimate - cluster_critical * `Cluster SE`,
+    `Upper 95% CI` =
+      Estimate + cluster_critical * `Cluster SE`
+  )
+
+kable(
+  cluster_intervals,
+  digits = 4,
+  caption = paste(
+    "Cluster-robust 95% confidence",
+    "intervals for numerical predictors"
+  ),
+  booktabs = TRUE
+)
+```
+
+The cluster-robust confidence intervals exclude zero for all numerical coefficients in both candidate models.
+
+For Model F, the confidence interval for the quadratic engine size coefficient ranges from -0.2883 to -0.0676, while the corresponding interval for the quadratic cylinder count coefficient ranges from 0.0161 to 0.1045.
+
+These findings indicate that the evidence supporting the nonlinear terms persists after accounting for heteroscedasticity and potential within-group error dependence. Nevertheless, the magnitude of these associations remains subject to estimation uncertainty, particularly given the strong correlation between engine size and cylinder count.
+
+The cluster-robust results therefore provide further justification for considering the polynomial specification, although a joint hypothesis test is required before reaching a conclusion regarding the inclusion of both quadratic terms.
+
+### Robust Joint Hypothesis Testing
+
+The conventional partial F-test previously indicated that the inclusion of both quadratic terms significantly improved model fit. However, the presence of heteroscedasticity and potential within-group error dependence motivates a reassessment of this conclusion using robust statistical inference.
+
+A joint Wald test was therefore conducted to evaluate the following hypotheses:
+
+$$
+H_0: \beta_E = \beta_C = 0
+$$
+
+$$
+H_1: \text{At least one quadratic coefficient is nonzero}
+$$
+
+where $\beta_E$ and $\beta_C$ represent the coefficients of the quadratic engine size and cylinder count terms, respectively.
+
+The hypotheses were evaluated using both HC3 and cluster-robust covariance estimators.
+
+```{r robust-joint-tests}
+quadratic_hypotheses <- c(
+  "I(engine_centered^2) = 0",
+  "I(cylinders_centered^2) = 0"
+)
+
+# HC3 robust Wald F-test
+wald_hc3 <- car::linearHypothesis(
+  mlr_quad_both,
+  quadratic_hypotheses,
+  vcov. = vcov_f_hc3,
+  test = "F"
+)
+
+# Cluster-robust Wald F-test
+wald_cluster <- car::linearHypothesis(
+  mlr_quad_both,
+  quadratic_hypotheses,
+  vcov. = vcov_f_cluster,
+  test = "F",
+  error.df = number_clusters - 1
+)
+
+# Comparison table
+robust_joint_results <- tibble(
+  Method = c(
+    "Conventional partial F-test",
+    "HC3 robust Wald test",
+    "Cluster-robust Wald test"
+  ),
+  `Numerator DF` = c(2, 2, 2),
+  `Denominator DF` = c(
+    df.residual(mlr_quad_both),
+    df.residual(mlr_quad_both),
+    number_clusters - 1
+  ),
+  `F-statistic` = c(
+    anova(
+      mlr_centered,
+      mlr_quad_both
+    )[2, "F"],
+    wald_hc3[2, "F"],
+    wald_cluster[2, "F"]
+  ),
+  `p-value` = c(
+    anova(
+      mlr_centered,
+      mlr_quad_both
+    )[2, "Pr(>F)"],
+    wald_hc3[2, "Pr(>F)"],
+    wald_cluster[2, "Pr(>F)"]
+  )
+) %>%
+  mutate(
+    Decision = if_else(
+      `p-value` < 0.05,
+      "Reject H0",
+      "Fail to reject H0"
+    ),
+    `p-value` = format.pval(
+      `p-value`,
+      digits = 4,
+      eps = 0.001
+    )
+  )
+
+kable(
+  robust_joint_results,
+  digits = 4,
+  caption = paste(
+    "Conventional and robust joint",
+    "hypothesis tests for the quadratic terms"
+  ),
+  booktabs = TRUE
+)
+```
+
+The robust joint hypothesis tests confirm that the statistical improvement associated with the inclusion of quadratic terms persists after accounting for heteroscedasticity and potential within-group error dependence.
+
+The HC3 robust Wald test produces an F-statistic of 5.0090 with a p-value of 0.006927, while the cluster-robust Wald test produces an F-statistic of 5.0658 with a p-value of 0.006582. Both tests reject the null hypothesis that the quadratic coefficients are jointly equal to zero at the 5% significance level.
+
+Although the robust tests provide weaker statistical evidence than the conventional partial F-test, the overall conclusion remains unchanged. Together with the individual coefficient tests and the sensitivity analysis, these findings support the inclusion of both quadratic terms in the regression specification.
+
+Nevertheless, the statistical significance of the additional terms does not necessarily imply a substantial practical improvement. Model selection should also account for goodness of fit, multicollinearity, residual behaviour, and interpretability.
+
+### Assessment of a Logarithmic Response Transformation
+
+Although robust covariance estimators improve the reliability of statistical inference, they do not directly address nonconstant error variance. A logarithmic transformation of the response variable was therefore investigated as a potential remedial measure.
+
+The transformation is appropriate to investigate because combined fuel consumption is strictly positive. Two additional regression specifications were considered, retaining the explanatory variables of Models C and F while replacing the original response with its natural logarithm.
+
+#### Estimation of Log-Transformed Models
+
+```{r log-transformed-models}
+stopifnot(
+  all(model.response(
+    model.frame(mlr_centered)
+  ) > 0)
+)
+
+# Model G: Log-linear specification
+formula_g <- formula(mlr_centered)
+
+formula_g[[2]] <- call(
+  "log",
+  formula_g[[2]]
+)
+
+mlr_log_linear <- update(
+  mlr_centered,
+  formula. = formula_g
+)
+
+# Model H: Log-polynomial specification
+formula_h <- formula(mlr_quad_both)
+
+formula_h[[2]] <- call(
+  "log",
+  formula_h[[2]]
+)
+
+mlr_log_poly <- update(
+  mlr_quad_both,
+  formula. = formula_h
+)
+
+transformation_models <- list(
+  "Model C: Linear" = mlr_centered,
+  "Model F: Polynomial" = mlr_quad_both,
+  "Model G: Log-linear" = mlr_log_linear,
+  "Model H: Log-polynomial" = mlr_log_poly
+)
+```
+
+#### Assessment of Constant Error Variance
+
+The Breusch-Pagan test was applied to each specification to assess whether the logarithmic transformation provides an improvement in the constant variance assumption.
+
+```{r transformation-bp-tests}
+transformation_bp <- purrr::imap_dfr(
+  transformation_models,
+  function(model, name) {
+
+    bp <- lmtest::bptest(model)
+
+    tibble(
+      Model = name,
+      Statistic = unname(bp$statistic),
+      DF = unname(bp$parameter),
+      `p-value` = bp$p.value
+    )
+  }
+) %>%
+  mutate(
+    Decision = if_else(
+      `p-value` < 0.05,
+      "Reject H0",
+      "Fail to reject H0"
+    ),
+    `p-value` = format.pval(
+      `p-value`,
+      digits = 4,
+      eps = 0.001
+    )
+  )
+
+kable(
+  transformation_bp,
+  digits = 4,
+  caption = paste(
+    "Breusch-Pagan tests for original",
+    "and log-transformed specifications"
+  ),
+  booktabs = TRUE
+)
+```
+
+#### Graphical Assessment of Residual Variability
+
+```{r transformation-scale-location, fig.width=7, fig.height=6, out.width="100%", fig.align="center", fig.cap="Scale-location plots for the original and log-transformed regression specifications."}
+old_par <- par(
+  mfrow = c(2, 2),
+  mar = c(4, 4, 3, 1),
+  cex.main = 0.9,
+  cex.lab = 0.85,
+  cex.axis = 0.85
+)
+
+for (i in seq_along(transformation_models)) {
+
+  plot(
+    transformation_models[[i]],
+    which = 3,
+    caption = "",
+    main = names(transformation_models)[i],
+    id.n = 0
+  )
+}
+
+par(old_par)
+```
+
+#### Assessment of Residual Normality
+
+```{r transformation-normality}
+transformation_normality <- purrr::imap_dfr(
+  transformation_models,
+  function(model, name) {
+
+    sw <- shapiro.test(residuals(model))
+
+    tibble(
+      Model = name,
+      `W-statistic` = unname(sw$statistic),
+      `p-value` = sw$p.value
+    )
+  }
+) %>%
+  mutate(
+    `p-value` = format.pval(
+      `p-value`,
+      digits = 4,
+      eps = 0.001
+    )
+  )
+
+kable(
+  transformation_normality,
+  digits = 4,
+  caption = paste(
+    "Shapiro-Wilk tests for original",
+    "and log-transformed specifications"
+  ),
+  booktabs = TRUE
+)
+```
+
+```{r transformation-qq-plots, fig.width=7, fig.height=6, out.width="100%", fig.align="center", fig.cap="Normal Q-Q plots for the original and log-transformed regression specifications."}
+old_par <- par(
+  mfrow = c(2, 2),
+  mar = c(4, 4, 3, 1),
+  cex.main = 0.9,
+  cex.lab = 0.85,
+  cex.axis = 0.85
+)
+
+for (i in seq_along(transformation_models)) {
+
+  plot(
+    transformation_models[[i]],
+    which = 2,
+    caption = "",
+    main = names(transformation_models)[i],
+    id.n = 0
+  )
+}
+
+par(old_par)
+```
+
+#### Interpretation and Assessment of the Logarithmic Transformation
+
+The logarithmic transformation does not provide a clear improvement in model adequacy. The Breusch–Pagan tests remain statistically significant for both log-transformed specifications, indicating that heteroscedasticity persists after transforming the response variable.
+
+The scale-location plots support this finding. While the original specifications exhibit some variation in residual dispersion across fitted values, the log-transformed models display a more noticeable decrease in residual variability as fitted values increase. This suggests that the transformation changes the structure of the nonconstant variance rather than resolving it.
+
+The assessment of residual normality leads to a similar conclusion. Although all four specifications reject the null hypothesis of normality, the original polynomial model produces the highest Shapiro–Wilk statistic (0.9915). The Q–Q plots show that the residuals of the original specifications follow the theoretical normal distribution reasonably well across most quantiles, whereas the log-transformed specifications exhibit more pronounced departures in the lower tail.
+
+These findings provide insufficient justification for adopting a logarithmic transformation. Furthermore, retaining the original response scale facilitates the practical interpretation of regression coefficients and fuel consumption estimates.
+
+Consequently, the original response scale is retained for subsequent analysis, and weighted least squares is investigated as an alternative approach to addressing heteroscedasticity.
+
+### Assessment of Weighted Least Squares
+
+Given the persistence of heteroscedasticity after the logarithmic transformation, weighted least squares (WLS) was investigated as an alternative remedial measure.
+
+Unlike heteroscedasticity-consistent covariance estimation, weighted least squares explicitly accounts for differences in conditional error variance during model estimation by assigning different weights to observations.
+
+Since the true error variances are unknown, the relationship between fitted fuel consumption and residual variability was examined before constructing estimated inverse-variance weights.
+
+#### Investigation of the Error Variance Structure
+
+```{r variance-structure-data}
+variance_data <- purrr::imap_dfr(
+  candidate_models,
+  function(model, name) {
+    tibble(
+      Model = name,
+      Fitted = fitted(model),
+      Residual = residuals(model),
+      Squared_residual = residuals(model)^2
+    )
+  }
+)
+```
+
+The relationship between fitted values and squared residuals was examined graphically to identify potential systematic patterns in conditional error variance. A LOESS smoothing curve was included to facilitate the identification of nonlinear variance patterns.
+
+```{r variance-structure-plot, fig.width=7, fig.height=4.5, out.width="100%", fig.align="center", fig.cap="Relationship between fitted fuel consumption and squared residuals for the candidate regression models."}
+ggplot(
+  variance_data,
+  aes(x = Fitted, y = Squared_residual)
+) +
+  geom_point(
+    color = "#356A91",
+    alpha = 0.35,
+    size = 1.5
+  ) +
+  geom_smooth(
+    method = "loess",
+    formula = y ~ x,
+    se = FALSE,
+    color = "#B74747",
+    linewidth = 1
+  ) +
+  facet_wrap(~ Model, ncol = 2) +
+  labs(
+    x = "Fitted fuel consumption (L/100 km)",
+    y = "Squared residual"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    strip.text = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+```
+
+#### Residual Variability Across Fitted-Value Groups
+
+To complement the graphical assessment, observations were divided into five approximately equally sized groups according to their fitted fuel consumption values. Residual variability was then summarized within each group to investigate whether error dispersion changes systematically across the range of fitted values.
+
+```{r variance-group-summary}
+variance_group_summary <- variance_data %>%
+  group_by(Model) %>%
+  mutate(
+    Group = ntile(Fitted, 5)
+  ) %>%
+  group_by(Model, Group) %>%
+  summarise(
+    N = n(),
+    `Mean fitted` = mean(Fitted),
+    `Mean residual` = mean(Residual),
+    `Residual SD` = sd(Residual),
+    `Mean squared residual` =
+      mean(Squared_residual),
+    .groups = "drop"
+  )
+
+kable(
+  variance_group_summary,
+  digits = 3,
+  caption = paste(
+    "Residual variability across groups",
+    "of fitted fuel consumption"
+  ),
+  booktabs = TRUE,
+  row.names = FALSE
+)
+```
+
+The graphical and numerical assessments reveal similar patterns of residual variability for the linear and polynomial specifications. In both models, residual dispersion initially decreases before increasing across groups with higher fitted fuel consumption.
+
+For the linear model, the mean squared residual increases from 1.216 in the second fitted-value group to 2.362 in the fifth group. A similar pattern is observed for the polynomial model, where the corresponding values increase from 1.289 to 2.172.
+
+The smoothing curves also suggest increasing residual variability at higher fitted values. However, the relatively small number of observations at the upper end of the fitted-value range requires caution when interpreting this pattern.
+
+These findings suggest that a simple monotonic variance function may not adequately describe the observed error structure. Consequently, a quadratic variance specification is investigated to accommodate potential nonlinear changes in conditional error variance. The resulting estimated variances are used to construct inverse-variance weights for feasible weighted least squares estimation.
+
+#### Estimation of Weighted Least Squares Models
+
+Based on the observed relationship between fitted fuel consumption and residual variability, a quadratic variance function was considered for feasible weighted least squares estimation.
+
+The conditional error variance was estimated using an auxiliary Gamma regression with a logarithmic link. This specification allows for nonlinear changes in residual variability while ensuring positive variance estimates.
+
+The estimated variance function is given by
+
+$$
+\widehat{\sigma}_i^2 =
+\exp(\hat{\gamma}_0 +
+\hat{\gamma}_1 z_i +
+\hat{\gamma}_2 z_i^2),
+$$
+
+where $z_i$ represents the centered fitted value from the corresponding ordinary least squares model.
+
+The inverse-variance weights were calculated as
+
+$$
+w_i = \frac{1}{\widehat{\sigma}_i^2}.
+$$
+
+The weights were normalized to have a mean of one before estimating the weighted regression models.
+
+```{r wls-model-estimation}
+wls_results <- purrr::map(
+  candidate_models,
+  function(model) {
+
+    fitted_values <- fitted(model)
+
+    variance_data_aux <- tibble(
+      z = fitted_values - mean(fitted_values),
+      squared_residual = pmax(
+        residuals(model)^2,
+        1e-8
+      )
+    )
+
+    variance_model <- glm(
+      squared_residual ~ z + I(z^2),
+      family = Gamma(link = "log"),
+      data = variance_data_aux
+    )
+
+    estimated_variance <- fitted(variance_model)
+
+    weights <- 1 / estimated_variance
+    weights <- weights / mean(weights)
+
+    stopifnot(
+      variance_model$converged,
+      all(is.finite(weights)),
+      all(weights > 0)
+    )
+
+    weighted_data <- model.frame(model)
+    weighted_data$wls_weight <- weights
+
+    weighted_model <- lm(
+      formula(model),
+      data = weighted_data,
+      weights = wls_weight
+    )
+
+    list(
+      variance_model = variance_model,
+      estimated_variance = estimated_variance,
+      weights = weights,
+      model = weighted_model
+    )
+  }
+)
+
+wls_models <- purrr::map(
+  wls_results,
+  "model"
+)
+
+names(wls_models) <- c(
+  "Model I: Weighted linear",
+  "Model J: Weighted polynomial"
+)
+```
+
+#### Assessment of Estimated Weights
+
+The distribution of the estimated weights was examined to identify whether the weighting procedure assigns excessively large or small weights to individual observations.
+
+```{r wls-weight-summary}
+wls_weight_summary <- purrr::imap_dfr(
+  wls_results,
+  function(result, name) {
+
+    w <- result$weights
+
+    tibble(
+      Model = name,
+      Minimum = min(w),
+      Q1 = unname(quantile(w, 0.25)),
+      Median = median(w),
+      Mean = mean(w),
+      Q3 = unname(quantile(w, 0.75)),
+      Maximum = max(w),
+      Ratio = max(w) / min(w)
+    )
+  }
+)
+
+kable(
+  wls_weight_summary,
+  digits = 3,
+  booktabs = TRUE,
+  row.names = FALSE,
+  caption = "Summary of estimated inverse-variance weights."
+)
+```
+
+#### Comparison of Model Fit
+
+To ensure comparability between ordinary and weighted least squares, model fit was evaluated using unweighted residuals on the original fuel consumption scale.
+
+```{r wls-model-comparison}
+all_wls_candidates <- c(
+  candidate_models,
+  wls_models
+)
+
+wls_comparison <- purrr::imap_dfr(
+  all_wls_candidates,
+  function(model, name) {
+
+    observed <- model.response(
+      model.frame(model)
+    )
+
+    predicted <- fitted(model)
+
+    errors <- observed - predicted
+
+    sse <- sum(errors^2)
+
+    sst <- sum(
+      (observed - mean(observed))^2
+    )
+
+    tibble(
+      Model = name,
+      Parameters = model$rank,
+      SSE = sse,
+      RMSE = sqrt(mean(errors^2)),
+      MAE = mean(abs(errors)),
+      `Unweighted R2` = 1 - sse / sst
+    )
+  }
+)
+
+kable(
+  wls_comparison,
+  digits = 4,
+  booktabs = TRUE,
+  row.names = FALSE,
+  caption = paste(
+    "Comparison of ordinary and weighted",
+    "least squares models on the original",
+    "response scale."
+  )
+)
+```
+
+#### Assessment of Weighted Residuals
+
+The effectiveness of weighted least squares was assessed by examining residuals standardized according to the estimated variance structure.
+
+Scale-location plots were used to determine whether weighting reduces systematic changes in residual dispersion across fitted values.
+
+```{r wls-scale-location, fig.width=7, fig.height=6, out.width="100%", fig.align="center", fig.cap="Scale-location plots for ordinary and weighted least squares models."}
+old_par <- par(
+  mfrow = c(2, 2),
+  mar = c(4, 4, 3, 1),
+  cex.main = 0.9,
+  cex.lab = 0.85,
+  cex.axis = 0.85
+)
+
+for (i in seq_along(all_wls_candidates)) {
+
+  plot(
+    all_wls_candidates[[i]],
+    which = 3,
+    caption = "",
+    main = names(all_wls_candidates)[i],
+    id.n = 0
+  )
+}
+
+par(old_par)
+```
+
+#### Assessment of Residual Normality
+
+Normal Q-Q plots were examined to determine whether the weighting procedure improves the distribution of standardized residuals.
+
+```{r wls-qq-plots, fig.width=7, fig.height=6, out.width="100%", fig.align="center", fig.cap="Normal Q-Q plots for ordinary and weighted least squares models."}
+old_par <- par(
+  mfrow = c(2, 2),
+  mar = c(4, 4, 3, 1),
+  cex.main = 0.9,
+  cex.lab = 0.85,
+  cex.axis = 0.85
+)
+
+for (i in seq_along(all_wls_candidates)) {
+
+  plot(
+    all_wls_candidates[[i]],
+    which = 2,
+    caption = "",
+    main = names(all_wls_candidates)[i],
+    id.n = 0
+  )
+}
+
+par(old_par)
+```
+
+#### Numerical Assessment of Residual Variability
+
+To complement the graphical diagnostics, residual variability was summarized across five approximately equally sized groups of fitted values.
+
+For the weighted models, the residuals were multiplied by the square root of their corresponding weights.
+
+```{r wls-residual-variability}
+wls_diagnostic_data <- purrr::imap_dfr(
+  all_wls_candidates,
+  function(model, name) {
+
+    w <- weights(model)
+
+    if (is.null(w)) {
+      w <- rep(1, nobs(model))
+    }
+
+    tibble(
+      Model = name,
+      Fitted = fitted(model),
+      Adjusted_residual =
+        sqrt(w) * residuals(model)
+    )
+  }
+)
+
+wls_variability_summary <- wls_diagnostic_data %>%
+  group_by(Model) %>%
+  mutate(
+    Group = ntile(Fitted, 5)
+  ) %>%
+  group_by(Model, Group) %>%
+  summarise(
+    N = n(),
+    Residual_variance = var(Adjusted_residual),
+    .groups = "drop"
+  )
+
+wls_variability_table <- wls_variability_summary %>%
+  select(
+    Model,
+    Group,
+    Residual_variance
+  ) %>%
+  pivot_wider(
+    names_from = Group,
+    values_from = Residual_variance,
+    names_prefix = "Group "
+  ) %>%
+  rowwise() %>%
+  mutate(
+    `Max/Min ratio` =
+      max(c_across(starts_with("Group "))) /
+      min(c_across(starts_with("Group ")))
+  ) %>%
+  ungroup()
+
+kable(
+  wls_variability_table,
+  digits = 3,
+  booktabs = TRUE,
+  row.names = FALSE,
+  caption = paste(
+    "Residual variance across fitted-value",
+    "groups before and after weighting."
+  )
+)
+```
+
+#### Interpretation of Weighted Least Squares Results
+
+The estimated inverse-variance weights presented in Table 4.38 are reasonably distributed, with maximum-to-minimum ratios of 2.938 and 2.598 for the linear and polynomial specifications, respectively. The median weights are close to one, indicating that the weighting procedure introduces moderate adjustments without assigning excessively large or small weights to individual observations.
+
+Table 4.39 shows that weighted least squares produces only minor changes in goodness of fit on the original fuel consumption scale. For the polynomial specification, the RMSE increases slightly from 1.3268 to 1.3275 L/100 km, while the unweighted coefficient of determination decreases from 0.7773 to 0.7771. These differences are practically negligible. A small deterioration in unweighted fit is expected because weighted least squares minimizes a different objective function from ordinary least squares.
+
+The scale-location plots indicate that weighting provides limited graphical improvement in residual variance consistency. Some systematic variation in residual dispersion remains after weighting. Similarly, the normal Q-Q plots show that departures from normality persist in the tails of the residual distributions.
+
+Nevertheless, the numerical assessment in Table 4.40 provides evidence of improved variance consistency. The maximum-to-minimum residual variance ratio decreases from 1.946 to 1.675 for the linear specification and from 1.700 to 1.455 for the polynomial specification. The weighted polynomial model therefore achieves the most consistent residual variance across the five fitted-value groups considered.
+
+Overall, weighted least squares provides a modest improvement in residual variance consistency while preserving nearly the same goodness of fit. However, the graphical diagnostics do not indicate a substantial improvement in overall model adequacy. Furthermore, weighting does not directly address potential dependence between configurations of the same vehicle model.
+
+Given these findings, weighted least squares is retained as a remedial comparison rather than automatically adopted as the final estimation method. The ordinary least squares polynomial specification, combined with cluster-robust statistical inference, remains a suitable candidate for the final model.
+
+## Final Model Selection
+
+The preceding analysis considered several regression specifications and estimation methods to identify an appropriate model for explaining combined vehicle fuel consumption. Model selection is based on a combination of goodness of fit, statistical significance, diagnostic adequacy, sensitivity to influential observations, model complexity, and interpretability rather than relying exclusively on a single numerical criterion.
+
+### Summary of Candidate Models
+
+The main findings from the candidate model assessments are summarized in the following table.
+
+```{r final-model-comparison}
+final_model_comparison <- tibble(
+  Model = paste("Model", LETTERS[1:10]),
+  
+  Specification = c(
+    "Engine size only + categorical predictors",
+    "Cylinders only + categorical predictors",
+    "Both numerical predictors + categorical predictors",
+    "Quadratic engine size",
+    "Quadratic cylinders",
+    "Both quadratic terms",
+    "Log-linear",
+    "Log-polynomial",
+    "Weighted linear",
+    "Weighted polynomial"
+  ),
+  
+  Assessment = c(
+    "Lower fit; reduced multicollinearity",
+    "Lower fit; reduced multicollinearity",
+    "Strong fit; heteroscedasticity remains",
+    "Limited evidence of improvement",
+    "Limited evidence of improvement",
+    "Supported by robust joint tests",
+    "Heteroscedasticity remains",
+    "Heteroscedasticity remains",
+    "Modest improvement in variance consistency",
+    "Improved variance consistency; limited graphical improvement"
+  ),
+  
+  Decision = c(
+    "Not selected",
+    "Not selected",
+    "Alternative",
+    "Not selected",
+    "Not selected",
+    "Selected",
+    "Not selected",
+    "Not selected",
+    "Not selected",
+    "Alternative"
+  )
+)
+
+kable(
+  final_model_comparison,
+  caption = "Summary of candidate regression specifications and model selection decisions.",
+  booktabs = TRUE,
+  longtable = TRUE,
+  align = c("l", "l", "l", "l")
+)
+```
+
+### Final Model Selection and Justification
+
+Based on the results of the preceding analyses, Model F, the polynomial multiple linear regression model estimated using ordinary least squares, is selected as the final model. Cluster-robust standard errors are adopted for statistical inference, with observations clustered according to their make-model combinations.
+
+The selection of this specification is supported by several considerations.
+
+**Goodness of fit.** The polynomial model achieves an adjusted coefficient of determination of 0.7698, compared with 0.7645 for the corresponding linear specification. It also achieves lower AIC and BIC values, indicating that the additional quadratic terms provide an improvement in model fit that is supported by criteria accounting for model complexity.
+
+**Statistical evidence of nonlinearity.** Although introducing either quadratic term individually does not produce a statistically significant improvement under conventional inference, their joint inclusion is supported by both conventional and robust hypothesis tests. In particular, the cluster-robust joint Wald test produces a p-value of 0.006582, providing evidence against the purely linear specification.
+
+**Sensitivity to influential observations.** The improvement associated with the polynomial specification remains statistically significant after excluding the most influential observation and the ten observations with the largest Cook's distance values under the conventional tests. The estimated quadratic coefficients also retain their respective signs across these sensitivity analyses. These findings suggest that the evidence of nonlinearity is not attributable solely to a small number of unusual vehicle configurations.
+
+**Regression assumptions and remedial measures.** The diagnostic analysis identifies heteroscedasticity, departures from residual normality, and potential dependence between configurations of the same vehicle model. Logarithmic transformation does not resolve the identified variance problem, while weighted least squares provides only a modest improvement in residual variance consistency. Consequently, the original response scale is retained, and cluster-robust inference is used to account for heteroscedasticity and potential within-group error dependence.
+
+**Interpretability and limitations.** Retaining the original response scale allows estimated differences in fuel consumption to be expressed directly in litres per 100 kilometres. Nevertheless, substantial multicollinearity remains between the engine-related predictors, particularly after including quadratic terms. Individual engine-related coefficients must therefore be interpreted cautiously, with greater emphasis placed on joint relationships and meaningful comparisons between vehicle configurations.
+
+Overall, Model F provides a reasonable balance between statistical fit, empirical evidence of nonlinearity, robustness of the findings, and practical interpretability. Its selection does not imply that all regression assumptions are fully satisfied, but rather that it represents a defensible specification among the alternatives examined.
+
+### Final Model Specification
+
+The selected polynomial multiple linear regression model is expressed as
+
+\[
+\begin{aligned}
+Y_i =\;&\beta_0+\beta_1 E_{ci}+\beta_2 C_{ci}\\
+&+\beta_3 E_{ci}^{2}+\beta_4 C_{ci}^{2}\\
+&+\sum_{j=1}^{12}\gamma_j V_{ij}\\
+&+\sum_{k=1}^{4}\delta_k T_{ik}\\
+&+\sum_{l=1}^{3}\theta_l F_{il}
++\varepsilon_i.
+\end{aligned}
+\]
+
+where:
+
+- $Y_i$ represents combined fuel consumption (L/100 km).
+- $E_{ci}$ represents centered engine size.
+- $C_{ci}$ represents centered cylinder count.
+- $E_{ci}^{2}$ and $C_{ci}^{2}$ represent the corresponding quadratic terms.
+- $V_{ij}$ represents the vehicle class indicator variables.
+- $T_{ik}$ represents the transmission type indicator variables.
+- $F_{il}$ represents the fuel type indicator variables.
+- $\varepsilon_i$ represents the random error term.
+
+The reference categories are compact vehicles, automatic transmissions, and regular gasoline.
+
+The model contains 24 regression coefficients, including the intercept, and is estimated using all 701 vehicle configurations. Statistical inference is conducted using cluster-robust standard errors based on the 600 distinct make-model combinations.
+
+The inclusion of quadratic terms allows the association between engine characteristics and fuel consumption to vary across different values of engine size and cylinder count rather than imposing a constant marginal association.
+
 
 ## Final Model Interpretation
 
+The final polynomial regression model explains approximately 77.73% of the observed variability in combined fuel consumption. This section examines the magnitude and direction of the estimated associations using cluster-robust 95% confidence intervals.
+
+```{r interpretation-setup, include=FALSE}
+b48 <- coef(mlr_quad_both)
+V48 <- vcov_f_cluster
+V48 <- V48[names(b48), names(b48)]
+
+critical48 <- qt(0.975, df = number_clusters - 1)
+
+# Identify numerical terms from the fitted model
+numeric_terms48 <- names(b48)[
+  !names(b48) %in% "(Intercept)" &
+  !grepl("class|transmission|fuel", names(b48),
+         ignore.case = TRUE)
+]
+
+engine_terms48 <- grep(
+  "engine", numeric_terms48,
+  ignore.case = TRUE, value = TRUE
+)
+
+cylinder_terms48 <- grep(
+  "cyl", numeric_terms48,
+  ignore.case = TRUE, value = TRUE
+)
+
+stopifnot(
+  length(engine_terms48) == 2,
+  length(cylinder_terms48) == 2
+)
+
+engine_linear48 <- engine_terms48[1]
+engine_quad48 <- engine_terms48[2]
+
+cylinder_linear48 <- cylinder_terms48[1]
+cylinder_quad48 <- cylinder_terms48[2]
+
+# Recover centering constants from the reported marginal
+# associations using the original sample means
+engine_mean48 <- 2.987
+cylinder_mean48 <- 5.411
+
+# Use exact means when original variables are available
+if ("engine_size" %in% names(fuel_clean)) {
+  engine_mean48 <- mean(fuel_clean$engine_size)
+}
+
+if ("cylinders" %in% names(fuel_clean)) {
+  cylinder_mean48 <- mean(fuel_clean$cylinders)
+}
+
+# Function for cluster-robust linear contrasts
+contrast48 <- function(L) {
+  estimate <- sum(L * b48)
+  se <- sqrt(drop(t(L) %*% V48 %*% L))
+
+  tibble(
+    Estimate = estimate,
+    `Robust SE` = se,
+    `Lower CI` = estimate - critical48 * se,
+    `Upper CI` = estimate + critical48 * se
+  )
+}
+```
+
+### Interpretation of Engine Size
+
+Because the model includes a quadratic engine size term, its marginal association with fuel consumption depends on engine displacement:
+
+\[
+\frac{\partial E(Y\mid X)}{\partial E}
+=
+\beta_1 + 2\beta_2(E-\bar{E}),
+\]
+
+where \(E\) denotes engine size and \(\bar{E}\) denotes its sample mean.
+
+```{r interpretation-engine-table}
+engine_effect48 <- function(x) {
+  L <- setNames(rep(0, length(b48)), names(b48))
+
+  L[engine_linear48] <- 1
+  L[engine_quad48] <- 2 * (x - engine_mean48)
+
+  bind_cols(
+    tibble(`Engine size (L)` = x),
+    contrast48(L)
+  )
+}
+
+engine_table48 <- bind_rows(
+  lapply(c(1.5, 2, 3, 4, 5, 6), engine_effect48)
+)
+
+kable(
+  engine_table48,
+  digits = 4,
+  booktabs = TRUE,
+  caption = paste(
+    "Marginal associations of engine size with",
+    "cluster-robust 95% confidence intervals."
+  )
+)
+```
+
+```{r interpretation-engine-plot, fig.width=7, fig.height=4, out.width="100%", fig.cap="Estimated marginal association of engine size with combined fuel consumption."}
+engine_grid48 <- bind_rows(
+  lapply(seq(1.2, 8, length.out = 200),
+         engine_effect48)
+)
+
+ggplot(
+  engine_grid48,
+  aes(x = `Engine size (L)`, y = Estimate)
+) +
+  geom_ribbon(
+    aes(ymin = `Lower CI`, ymax = `Upper CI`),
+    fill = "#356889",
+    alpha = 0.18
+  ) +
+  geom_line(
+    color = "#356889",
+    linewidth = 1
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    color = "#B54B4B"
+  ) +
+  labs(
+    x = "Engine size (L)",
+    y = "Marginal association (L/100 km per L)",
+    caption = "Shaded area: pointwise cluster-robust 95% confidence interval."
+  ) +
+  theme_minimal(base_size = 11)
+```
+
+The estimated marginal association decreases as engine size increases. At engine sizes of 2.0, 3.0, and 4.0 litres, the estimated associations are approximately 1.44, 1.08, and 0.72 L/100 km per additional litre of engine displacement, respectively, holding the remaining predictors constant.
+
+The associations are statistically significant at engine sizes between 1.5 and 4.0 litres among the evaluated values, whereas the confidence intervals at 5.0 and 6.0 litres include zero.
+
+The negative marginal estimates beyond approximately 6 litres should not be interpreted as evidence that larger engines improve fuel efficiency. Sparse observations and substantial multicollinearity limit the reliability of estimates in this region.
+
+Overall, engine size exhibits a positive but diminishing conditional association with fuel consumption over much of the observed range.
+
+### Interpretation of Cylinder Count
+
+Since cylinder count is discrete, estimated differences between selected cylinder counts provide a more meaningful interpretation than instantaneous marginal associations.
+
+For a change from \(C_1\) to \(C_2\), the estimated difference is:
+
+\[
+\Delta \hat{Y}
+=
+\hat{\beta}_3(C_2-C_1)
++
+\hat{\beta}_4
+\left[
+(C_2-\bar{C})^2-(C_1-\bar{C})^2
+\right].
+\]
+
+```{r interpretation-cylinder-table}
+cylinder_effect48 <- function(from, to) {
+  L <- setNames(rep(0, length(b48)), names(b48))
+
+  L[cylinder_linear48] <- to - from
+
+  L[cylinder_quad48] <-
+    (to - cylinder_mean48)^2 -
+    (from - cylinder_mean48)^2
+
+  bind_cols(
+    tibble(
+      Comparison = paste(from, "to", to, "cylinders")
+    ),
+    contrast48(L)
+  )
+}
+
+cylinder_table48 <- bind_rows(
+  cylinder_effect48(3, 4),
+  cylinder_effect48(4, 6),
+  cylinder_effect48(6, 8),
+  cylinder_effect48(8, 12)
+)
+
+kable(
+  cylinder_table48,
+  digits = 4,
+  booktabs = TRUE,
+  caption = paste(
+    "Estimated differences in fuel consumption",
+    "between selected cylinder counts."
+  )
+)
+```
+
+```{r interpretation-cylinder-plot, fig.width=7, fig.height=3.5, out.width="100%", fig.cap="Estimated conditional differences in fuel consumption between selected cylinder counts."}
+ggplot(
+  cylinder_table48,
+  aes(
+    x = Estimate,
+    y = reorder(Comparison, Estimate)
+  )
+) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "grey40"
+  ) +
+  geom_segment(
+    aes(
+      x = `Lower CI`,
+      xend = `Upper CI`,
+      yend = reorder(Comparison, Estimate)
+    ),
+    color = "#356889",
+    linewidth = 0.9
+  ) +
+  geom_point(
+    color = "#356889",
+    size = 3
+  ) +
+  labs(
+    x = "Estimated difference (L/100 km)",
+    y = "Cylinder count comparison",
+    caption = "Horizontal lines: cluster-robust 95% confidence intervals."
+  ) +
+  theme_minimal(base_size = 11)
+```
+
+The estimated differences increase at higher cylinder counts. Moving from four to six cylinders is associated with an estimated increase of 0.49 L/100 km, compared with 0.98 L/100 km when moving from six to eight cylinders.
+
+The differences between three and four cylinders and between four and six cylinders are not statistically significant at the 5% level. In contrast, the estimated differences from six to eight and eight to twelve cylinders are statistically significant.
+
+These findings are consistent with the positive quadratic cylinder coefficient. However, comparisons involving uncommon engine configurations should be interpreted cautiously because engine size and cylinder count are strongly correlated.
+
+### Interpretation of Categorical Predictors
+
+The categorical coefficients represent estimated differences in fuel consumption relative to compact vehicles, automatic transmissions, and regular gasoline, holding all other explanatory variables constant.
+
+```{r interpretation-categorical-plot, fig.width=7, fig.height=7, out.width="100%", fig.cap="Estimated conditional differences for categorical predictors with cluster-robust 95% confidence intervals."}
+categorical48 <- tibble(
+  Term = names(b48),
+  Estimate = unname(b48),
+  SE = sqrt(diag(V48))
+) %>%
+  filter(
+    grepl(
+      "class|transmission|fuel",
+      Term,
+      ignore.case = TRUE
+    )
+  ) %>%
+  mutate(
+    Lower = Estimate - critical48 * SE,
+    Upper = Estimate + critical48 * SE,
+    Group = case_when(
+      grepl("class", Term, ignore.case = TRUE) ~
+        "Vehicle class",
+      grepl("transmission", Term, ignore.case = TRUE) ~
+        "Transmission type",
+      TRUE ~ "Fuel type"
+    ),
+    Predictor = sub(
+      "^(vehicle_class|transmission_type|fuel_type|transmission|class|fuel)",
+      "",
+      Term,
+      ignore.case = TRUE
+    ),
+    Predictor = trimws(Predictor),
+    Significant = Lower > 0 | Upper < 0
+  )
+
+ggplot(
+  categorical48,
+  aes(
+    x = Estimate,
+    y = reorder(Predictor, Estimate),
+    color = Significant
+  )
+) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "grey40"
+  ) +
+  geom_segment(
+    aes(
+      x = Lower,
+      xend = Upper,
+      yend = reorder(Predictor, Estimate)
+    ),
+    linewidth = 0.8
+  ) +
+  geom_point(size = 2.5) +
+  facet_grid(
+    Group ~ .,
+    scales = "free_y",
+    space = "free_y"
+  ) +
+  scale_color_manual(
+    values = c(
+      "TRUE" = "#356889",
+      "FALSE" = "grey60"
+    ),
+    labels = c(
+      "TRUE" = "Significant",
+      "FALSE" = "Not significant"
+    )
+  ) +
+  labs(
+    x = "Estimated difference (L/100 km)",
+    y = NULL,
+    color = NULL
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(
+    legend.position = "bottom",
+    strip.text.y = element_text(angle = 0)
+  )
+```
+
+**Vehicle class.** Standard pickup trucks exhibit one of the largest adjusted differences in fuel consumption, consuming an estimated 2.30 L/100 km more than compact vehicles. Standard and small sport utility vehicles also exhibit significantly higher consumption, with estimated differences of 1.53 and 1.11 L/100 km, respectively.
+
+**Transmission type.** Continuously variable transmissions are associated with approximately 2.25 L/100 km lower fuel consumption than conventional automatic transmissions. Automated manual and automatic transmissions with select shift also exhibit significantly lower consumption. The difference associated with manual transmissions is not statistically significant.
+
+**Fuel type.** Diesel vehicles exhibit approximately 2.07 L/100 km lower consumption than regular gasoline vehicles, whereas premium gasoline and ethanol vehicles exhibit higher estimated consumption. The ethanol estimate of 4.05 L/100 km should be interpreted cautiously because only three observations use this fuel type. Its narrow confidence interval may not adequately reflect the uncertainty associated with such limited representation.
+
+These differences represent conditional statistical associations rather than causal effects.
+
+### Summary of Findings
+
+The final model identifies nonlinear associations between engine characteristics and fuel consumption, together with substantial differences across vehicle classes, transmission types, and fuel types.
+
+Several estimated differences are practically meaningful. For example, the adjusted difference of 2.30 L/100 km between standard pickup trucks and compact vehicles corresponds to approximately 345 additional litres over 15,000 kilometres of driving.
+
+Although the model provides substantial explanatory power, multicollinearity, sparse vehicle configurations, residual heteroscedasticity, and omitted vehicle characteristics remain important limitations. Cluster-robust inference accounts for nonconstant error variance and potential within-group dependence but does not eliminate these other limitations.
+
+The following section uses the final model to estimate fuel consumption for selected vehicle configurations and quantify the associated uncertainty.
+
+
+
 ## Estimation and Prediction
+
+The final polynomial regression model can be used to estimate combined fuel consumption for vehicle configurations with specified characteristics. This section illustrates its practical application and distinguishes uncertainty in estimated mean fuel consumption from uncertainty in individual predictions.
+
+### Selection of Vehicle Configurations
+
+Five vehicle configurations representing different vehicle classes were selected from the observed dataset. Within each class, the configuration closest to the median observed fuel consumption was selected to provide a relatively typical example.
+
+```{r prediction-configurations}
+selected_classes <- c(
+  "Compact",
+  "Mid-size",
+  "Sport utility vehicle: Small",
+  "Sport utility vehicle: Standard",
+  "Pickup truck: Standard"
+)
+
+prediction_data <- fuel_clean %>%
+  filter(vehicle_class %in% selected_classes) %>%
+  group_by(vehicle_class) %>%
+  mutate(
+    distance_to_median = abs(
+      fuel_consumption - median(fuel_consumption)
+    )
+  ) %>%
+  slice_min(
+    distance_to_median,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup() %>%
+  arrange(match(vehicle_class, selected_classes))
+
+configuration_table <- prediction_data %>%
+  transmute(
+    Vehicle = paste(make, model),
+    Class = dplyr::recode(
+      as.character(vehicle_class),
+      "Sport utility vehicle: Small" = "Small SUV",
+      "Sport utility vehicle: Standard" = "Standard SUV",
+      "Pickup truck: Standard" = "Standard pickup"
+    ),
+    `Engine (L)` = engine_size,
+    Cyl. = cylinders,
+    Transmission = dplyr::recode(
+      as.character(transmission_type),
+      "Automatic with select shift" = "Select shift",
+      "Continuously variable" = "CVT"
+    ),
+    Fuel = dplyr::recode(
+      as.character(fuel_type),
+      "Premium gasoline" = "Premium",
+      "Regular gasoline" = "Regular"
+    )
+  )
+
+kable(
+  configuration_table,
+  booktabs = TRUE,
+  longtable = FALSE,
+  caption = paste(
+    "Selected vehicle configurations",
+    "for estimation and prediction."
+  )
+)
+```
+
+The selected configurations include four vehicles equipped with 2.0-litre, four-cylinder engines and one standard pickup truck equipped with a 5.0-litre, eight-cylinder engine. These examples provide a range of vehicle characteristics through which the practical application of the model can be examined.
+
+### Estimation of Mean Fuel Consumption
+
+For a vehicle configuration represented by the design vector $\mathbf{x}_0$, the estimated mean fuel consumption is
+
+\[
+\hat{Y}_0 =
+\mathbf{x}_0^\top\hat{\boldsymbol{\beta}}.
+\]
+
+Given the previously identified heteroscedasticity and potential within-group dependence, uncertainty is quantified using the cluster-robust covariance matrix. The standard error of the estimated mean is
+
+\[
+SE(\hat{Y}_0)
+=
+\sqrt{
+\mathbf{x}_0^\top
+\widehat{\mathrm{Var}}_{\mathrm{CL}}
+(\hat{\boldsymbol{\beta}})
+\mathbf{x}_0
+}.
+\]
+
+The corresponding pointwise 95% confidence interval is
+
+\[
+\hat{Y}_0
+\pm
+t_{0.975,G-1}SE(\hat{Y}_0),
+\]
+
+where $G$ denotes the number of distinct make-model clusters.
+
+```{r prediction-estimates}
+prediction_matrix <- model.matrix(
+  delete.response(terms(mlr_quad_both)),
+  data = prediction_data,
+  contrasts.arg = mlr_quad_both$contrasts,
+  xlev = mlr_quad_both$xlevels
+)
+
+prediction_beta <- coef(mlr_quad_both)
+
+prediction_matrix <- prediction_matrix[
+  , names(prediction_beta),
+  drop = FALSE
+]
+
+prediction_cov <- vcov_f_cluster[
+  names(prediction_beta),
+  names(prediction_beta)
+]
+
+point_estimates <- drop(
+  prediction_matrix %*% prediction_beta
+)
+
+prediction_se <- sqrt(
+  diag(
+    prediction_matrix %*%
+      prediction_cov %*%
+      t(prediction_matrix)
+  )
+)
+
+prediction_critical <- qt(
+  0.975,
+  df = number_clusters - 1
+)
+
+prediction_results <- prediction_data %>%
+  transmute(
+    Vehicle = paste(make, model),
+    Class = vehicle_class,
+    Observed = fuel_consumption,
+    Estimated = point_estimates,
+    `Robust SE` = prediction_se,
+    `Lower CI` = point_estimates -
+      prediction_critical * prediction_se,
+    `Upper CI` = point_estimates +
+      prediction_critical * prediction_se,
+    Residual = Observed - Estimated
+  )
+
+kable(
+  prediction_results %>%
+    select(-Class),
+  digits = 3,
+  booktabs = TRUE,
+  longtable = FALSE,
+  caption = paste(
+    "Estimated fuel consumption and",
+    "cluster-robust 95% confidence intervals."
+  )
+)
+```
+
+The estimated mean fuel consumption ranges from 8.360 L/100 km for the Infiniti QX55 AWD to 14.472 L/100 km for the Ford F-150. These differences reflect the combined associations of engine characteristics, vehicle class, transmission type, and fuel type captured by the final model.
+
+The Audi A4 provides the closest agreement between observed and estimated fuel consumption, with an observed rating of 8.8 L/100 km and an estimated mean of 8.688 L/100 km. In contrast, the model underestimates fuel consumption for the Land Rover Defender by 2.270 L/100 km and overestimates it for the Ford F-150 by 1.872 L/100 km.
+
+These discrepancies illustrate that vehicles with particular characteristics may differ from their estimated conditional mean because of additional factors not represented in the model, such as vehicle weight, aerodynamics, engine technology, and drivetrain characteristics.
+
+```{r prediction-comparison-plot, fig.width=7, fig.height=4.5, out.width="100%", fig.cap="Observed and estimated fuel consumption for selected vehicle configurations."}
+ggplot(
+  prediction_results,
+  aes(y = reorder(Vehicle, Estimated))
+) +
+  geom_segment(
+    aes(
+      x = `Lower CI`,
+      xend = `Upper CI`,
+      yend = reorder(Vehicle, Estimated)
+    ),
+    color = "#356889",
+    linewidth = 0.9
+  ) +
+  geom_point(
+    aes(
+      x = Estimated,
+      color = "Estimated mean"
+    ),
+    size = 3
+  ) +
+  geom_point(
+    aes(
+      x = Observed,
+      color = "Observed"
+    ),
+    shape = 17,
+    size = 3
+  ) +
+  scale_color_manual(
+    values = c(
+      "Estimated mean" = "#356889",
+      "Observed" = "#B54B4B"
+    )
+  ) +
+  labs(
+    x = "Combined fuel consumption (L/100 km)",
+    y = NULL,
+    color = NULL,
+    caption = paste(
+      "Horizontal lines: pointwise cluster-robust",
+      "95% confidence intervals."
+    )
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    legend.position = "bottom"
+  )
+```
+
+The confidence intervals are relatively narrow, reflecting the precision with which the conditional mean is estimated under the adopted covariance specification. For example, the estimated mean fuel consumption for vehicles with the characteristics of the Audi A4 is 8.688 L/100 km, with a 95% confidence interval of approximately 8.290 to 9.085 L/100 km.
+
+Although four of the five observed ratings fall outside their corresponding confidence intervals, this does not indicate that the intervals are inadequate. These intervals quantify uncertainty in the estimated mean rather than the variability of individual vehicle configurations.
+
+### Individual Prediction
+
+Unlike a confidence interval for the mean, a prediction interval must account for both estimation uncertainty and individual variability around the conditional mean.
+
+Under conventional regression assumptions, a 95% prediction interval is given by
+
+\[
+\hat{Y}_0
+\pm
+t_{0.975,n-p}
+\sqrt{
+\hat{\sigma}^{2}
++
+\mathbf{x}_0^\top
+\widehat{\mathrm{Var}}_{\mathrm{OLS}}
+(\hat{\boldsymbol{\beta}})
+\mathbf{x}_0
+},
+\]
+
+where $p$ denotes the number of estimated regression coefficients, including the intercept.
+
+```{r conventional-prediction-intervals}
+individual_intervals <- predict(
+  mlr_quad_both,
+  newdata = prediction_data,
+  interval = "prediction",
+  level = 0.95
+)
+
+individual_prediction_table <- tibble(
+  Vehicle = prediction_results$Vehicle,
+  Estimated = individual_intervals[, "fit"],
+  `Lower PI` = individual_intervals[, "lwr"],
+  `Upper PI` = individual_intervals[, "upr"],
+  `Interval width` =
+    individual_intervals[, "upr"] -
+    individual_intervals[, "lwr"]
+)
+
+kable(
+  individual_prediction_table,
+  digits = 3,
+  booktabs = TRUE,
+  longtable = FALSE,
+  caption = paste(
+    "Illustrative conventional 95% prediction",
+    "intervals for selected vehicle configurations."
+  )
+)
+```
+
+The prediction intervals are substantially wider than the confidence intervals for the estimated mean, with widths ranging from approximately 5.35 to 5.38 L/100 km. This difference reflects the additional uncertainty associated with individual vehicle configurations.
+
+For example, while the estimated mean fuel consumption for the Audi A4 has a confidence interval of 8.290 to 9.085 L/100 km, its conventional individual prediction interval extends from 5.999 to 11.376 L/100 km.
+
+All five observed fuel consumption ratings fall within their corresponding conventional prediction intervals. However, this result should not be interpreted as evidence of reliable 95% predictive coverage.
+
+### Limitations of Estimation and Prediction
+
+The conventional prediction intervals are presented for illustrative purposes because the previously identified heteroscedasticity, departures from residual normality, and potential within-group dependence limit the reliability of their nominal coverage. Cluster-robust standard errors improve inference concerning the conditional mean but do not directly provide valid individual prediction intervals.
+
+Furthermore, the selected vehicle configurations belong to the dataset used to estimate the model and were selected using observed fuel consumption. Consequently, these examples demonstrate model application rather than independent predictive performance.
+
+Overall, the final regression model provides a useful framework for estimating standardized fuel consumption ratings and understanding differences between vehicle configurations. Nevertheless, individual estimates remain subject to uncertainty arising from unexplained vehicle characteristics and model limitations.
+
 
 # Discussion
 
-## Key Findings
+## Summary of Key Findings
+
+This study investigated the factors associated with combined fuel consumption among 701 vehicle configurations from the 2025 Canadian Fuel Consumption Ratings dataset. The analysis progressed from simple linear regression to multiple regression, followed by model diagnostics, sensitivity analysis, and the evaluation of alternative model specifications.
+
+Engine size alone explained approximately 59.7% of the observed variability in combined fuel consumption. Incorporating cylinder count, vehicle class, transmission type, and fuel type increased the explained variability to 77.2%, demonstrating the importance of considering multiple vehicle characteristics simultaneously.
+
+The final polynomial regression model explained approximately 77.7% of the observed variability, with an adjusted coefficient of determination of 0.7698 and a residual standard error of 1.3501 L/100 km. Although the improvement over the linear specification was modest, the inclusion of both quadratic terms was supported by model selection criteria and conventional and robust joint hypothesis tests.
+
+### Engine Characteristics
+
+Engine size and cylinder count exhibited strong positive marginal correlations with fuel consumption. However, their correlation of approximately 0.924 also indicated substantial overlap in the information provided by these predictors.
+
+Despite the resulting multicollinearity, both variables provided statistically significant additional explanatory information when included in the multiple regression model. Removing either variable reduced model fit, supporting their retention in the final specification.
+
+The polynomial model further indicated that their conditional associations with fuel consumption were nonlinear. The estimated marginal association of engine size decreased as engine displacement increased, while differences associated with cylinder count became larger at higher cylinder counts.
+
+These findings suggest that engine characteristics cannot be adequately summarized by a single constant slope across the entire observed range. Nevertheless, the strong relationship between engine size and cylinder count, together with the limited number of vehicles at extreme values, requires caution when interpreting their separate conditional associations.
+
+### Vehicle Class
+
+Vehicle class remained an important explanatory variable after accounting for engine characteristics, transmission type, and fuel type.
+
+Compared with compact vehicles, standard pickup trucks exhibited an estimated increase in combined fuel consumption of approximately 2.30 L/100 km. Standard and small sport utility vehicles also exhibited significantly higher estimated consumption, with differences of approximately 1.53 and 1.11 L/100 km, respectively.
+
+These differences may reflect additional characteristics associated with vehicle design, including weight, aerodynamic properties, and intended use. However, because these characteristics were not directly included in the model, their individual contributions cannot be established.
+
+Not all vehicle classes differed significantly from the compact vehicle reference category. This illustrates the importance of distinguishing descriptive differences between groups from differences that remain after accounting for other explanatory variables.
+
+### Transmission and Fuel Type
+
+Transmission type was also associated with meaningful differences in combined fuel consumption. Vehicles equipped with continuously variable transmissions exhibited an estimated consumption approximately 2.25 L/100 km lower than vehicles equipped with conventional automatic transmissions, holding the other modeled characteristics constant.
+
+Automated manual transmissions and automatic transmissions with select shift were also associated with lower estimated consumption, whereas the difference between manual and conventional automatic transmissions was not statistically significant at the 5% level.
+
+Regarding fuel type, diesel vehicles exhibited an estimated consumption approximately 2.07 L/100 km lower than regular gasoline vehicles. Premium gasoline vehicles exhibited an estimated increase of approximately 0.80 L/100 km, while ethanol (E85) vehicles exhibited a substantially larger estimated increase.
+
+These results should not be interpreted as direct causal effects of changing transmission or fuel type. Vehicle technologies, engine designs, and performance characteristics may differ systematically across these categories. In addition, volumetric fuel consumption does not directly account for differences in energy content between fuels.
+
+The estimated association for ethanol should be interpreted particularly cautiously because only three observations in the dataset belong to this category.
+
+## Model Adequacy and Statistical Reliability
+
+The analysis demonstrated that a high coefficient of determination does not necessarily imply that all regression assumptions are satisfied.
+
+Residual diagnostics identified departures from normality, nonconstant error variance, multicollinearity, and several potentially influential observations. The presence of multiple configurations of the same vehicle model also raised concerns regarding the independence of observations.
+
+Several approaches were investigated to address these issues. Removing either engine size or cylinder count substantially reduced multicollinearity but resulted in a loss of explanatory information. Polynomial terms improved model fit, although they introduced additional collinearity among numerical predictors.
+
+Logarithmic transformation of the response did not provide a convincing improvement in residual normality or constant error variance. Weighted least squares reduced differences in residual variability across fitted-value groups but did not provide a sufficiently compelling overall advantage to replace the ordinary least squares polynomial specification.
+
+Sensitivity analyses indicated that the main findings were generally stable after excluding potentially influential observations. Nevertheless, some coefficients associated with less frequently represented vehicle classes were more sensitive to observation removal.
+
+The final model therefore retained all 701 observations and used cluster-robust standard errors based on make-model groups. This approach addressed heteroscedasticity and potential within-group dependence in coefficient inference without removing valid observations or changing the original measurement scale.
+
+Importantly, robust standard errors do not eliminate multicollinearity, correct an incorrectly specified conditional mean, or guarantee reliable individual predictions. The final model should therefore be regarded as a useful statistical approximation rather than a perfect representation of the underlying relationships.
 
 ## Practical Implications
 
+The findings have potential relevance for consumers, vehicle manufacturers, and policymakers.
+
+For consumers, the results demonstrate that fuel consumption depends on a combination of vehicle characteristics rather than engine size alone. Vehicles with similar engine displacement and cylinder count may exhibit different consumption ratings depending on their class, transmission, and fuel type.
+
+The magnitude of some estimated differences is also practically meaningful. For example, a difference of 2 L/100 km corresponds to approximately 300 additional litres of fuel over an annual driving distance of 15,000 km. Such differences may have substantial implications for vehicle operating costs.
+
+For manufacturers, the findings highlight the importance of considering vehicle design and powertrain characteristics jointly when evaluating fuel efficiency. However, the observational nature of the analysis prevents direct conclusions regarding the effectiveness of specific engineering interventions.
+
+For policymakers, the observed differences across vehicle categories illustrate the diversity of fuel consumption characteristics within the Canadian vehicle market. Regression analysis can help characterize these differences and provide supporting evidence for discussions concerning transportation efficiency.
+
 ## Study Limitations
+
+Several limitations should be considered when interpreting the results.
+
+First, the dataset contains standardized fuel consumption ratings rather than measurements of actual on-road consumption. Real-world fuel consumption may differ depending on driving behaviour, traffic conditions, weather, vehicle maintenance, and other external factors.
+
+Second, the analysis is restricted to vehicles from the 2025 model year. Consequently, the findings describe the vehicle configurations represented in this dataset and should not automatically be generalized to other model years or international markets.
+
+Third, several potentially important explanatory variables were unavailable or were not explicitly represented in the model. These include vehicle weight, engine power, aerodynamic efficiency, drivetrain characteristics, and hybrid powertrain technology. Their omission may contribute to unexplained variability and influence the estimated associations of the included predictors.
+
+Fourth, the strong relationship between engine size and cylinder count limits the precision and practical interpretation of their separate conditional associations. Some combinations of engine displacement and cylinder count may also be uncommon or absent from the observed dataset.
+
+Fifth, the distribution of observations across categorical groups was uneven. In particular, ethanol vehicles, certain station wagon categories, and vehicles with unusually large cylinder counts were represented by relatively few observations. Statistical inference for these groups should therefore be interpreted cautiously, even when the corresponding coefficients are statistically significant.
+
+Sixth, although cluster-robust inference accounts for potential dependence within make-model groups, dependence across related vehicle models or manufacturers may remain.
+
+Finally, the model was developed and evaluated using the same dataset. The estimation examples illustrate its application but do not establish predictive performance on independent observations. The conventional individual prediction intervals should also be interpreted cautiously because the underlying regression assumptions were not fully satisfied.
+
+Future research could incorporate additional vehicle characteristics, examine multiple model years, and evaluate model performance using independent vehicle configurations. Such extensions could improve both explanatory completeness and the assessment of predictive reliability.
+
 
 # Conclusion
 
+This study examined the factors associated with combined fuel consumption among 2025 model-year vehicles in Canada using simple, multiple, and polynomial regression methods.
+
+The results demonstrated that engine size alone provides substantial explanatory information but does not fully account for differences in fuel consumption. Incorporating cylinder count, vehicle class, transmission type, and fuel type considerably improved model fit, highlighting the importance of a multivariable approach.
+
+The final polynomial regression model explained approximately 77.7% of the observed variability in combined fuel consumption. The inclusion of quadratic terms provided evidence that the conditional associations of engine size and cylinder count were not constant across their observed ranges.
+
+Vehicle class, transmission type, and fuel type also contributed meaningful explanatory information. In particular, standard pickup trucks and sport utility vehicles were associated with higher estimated fuel consumption relative to compact vehicles, while continuously variable transmissions and diesel fuel were associated with lower estimated volumetric consumption relative to their respective reference categories.
+
+Model diagnostics identified several challenges, including heteroscedasticity, multicollinearity, departures from residual normality, and potentially influential observations. Alternative model specifications, response transformation, weighted least squares, and sensitivity analyses were investigated to evaluate these issues. The final specification retained all observations and employed cluster-robust inference to account for heteroscedasticity and potential within-group dependence.
+
+Overall, the findings demonstrate that vehicle fuel consumption is associated with multiple interrelated technical and design characteristics. Regression analysis provides a useful framework for examining these associations, quantifying uncertainty, and identifying practically meaningful differences between vehicle configurations.
+
+Nevertheless, the results should be interpreted as statistical associations rather than causal effects. The limitations of the available variables, the cross-sectional nature of the dataset, and the remaining model assumptions restrict the extent to which the findings can be generalized.
+
+The study therefore provides a statistically informed characterization of fuel consumption among the vehicle configurations represented in the 2025 Canadian dataset, while establishing a foundation for further investigation using more detailed vehicle characteristics and independent observations.
+
+
 # References
+
+Breusch, T. S., & Pagan, A. R. (1979). A simple test for heteroscedasticity and random coefficient variation. *Econometrica, 47*(5), 1287–1294. <https://doi.org/10.2307/1911963>
+
+Cameron, A. C., & Miller, D. L. (2015). A practitioner's guide to cluster-robust inference. *Journal of Human Resources, 50*(2), 317–372. <https://doi.org/10.3368/jhr.50.2.317>
+
+Cook, R. D. (1977). Detection of influential observation in linear regression. *Technometrics, 19*(1), 15–18. <https://doi.org/10.1080/00401706.1977.10489493>
+
+Fox, J., & Monette, G. (1992). Generalized collinearity diagnostics. *Journal of the American Statistical Association, 87*(417), 178–183. <https://doi.org/10.1080/01621459.1992.10475190>
+
+MacKinnon, J. G., & White, H. (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. *Journal of Econometrics, 29*(3), 305–325. <https://doi.org/10.1016/0304-4076(85)90158-7>
+
+Montgomery, D. C., Peck, E. A., & Vining, G. G. (2021). *Introduction to linear regression analysis* (6th ed.). Wiley.
+
+Natural Resources Canada. (2025). *2025 fuel consumption ratings* [Data set]. Government of Canada, Open Government Portal. <https://open.canada.ca/data/en/dataset/98f1a129-f628-4ce4-b24d-6f16bf24dd64/resource/d589f2bc-9a85-4f65-be2f-20f17debfcb1>
+
+Nirmalkanna, K. (2026). *DSCI 6619 / STAT 6519: Regression Models* [Course lecture notes]. Memorial University of Newfoundland.
+
+R Core Team. (2023). *R: A language and environment for statistical computing*. R Foundation for Statistical Computing. <https://www.R-project.org/>
+
+Shapiro, S. S., & Wilk, M. B. (1965). An analysis of variance test for normality (complete samples). *Biometrika, 52*(3–4), 591–611. <https://doi.org/10.1093/biomet/52.3-4.591>
+
+Wickham, H., et al. (2019). Welcome to the tidyverse. *Journal of Open Source Software, 4*(43), 1686. <https://doi.org/10.21105/joss.01686>
+
+Zeileis, A. (2004). Econometric computing with HC and HAC covariance matrix estimators. *Journal of Statistical Software, 11*(10), 1–17. <https://doi.org/10.18637/jss.v011.i10>
+
+Zeileis, A., Köll, S., & Graham, N. (2020). Various versatile variances: An object-oriented implementation of clustered covariances in R. *Journal of Statistical Software, 95*(1), 1–36. <https://doi.org/10.18637/jss.v095.i01>
